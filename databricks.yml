@@ -1,0 +1,20 @@
+bundle:
+  name: dbx_data_platform
+
+include:
+  - resources/*.yml
+
+variables:
+  catalog:
+    description: Unity Catalog catalog (Free Edition default workspace catalog is "workspace")
+    default: workspace
+  batch_group:
+    default: DAILY
+
+targets:
+  dev:
+    default: true
+    workspace:
+      # set your Free Edition host, e.g. https://dbc-xxxx.cloud.databricks.com
+      # (or leave out and rely on the profile after `databricks auth login --host <url>`)
+      root_path: ~/.bundle/${bundle.name}/${bundle.target}

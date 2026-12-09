@@ -1,0 +1,397 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Dairy Platform Architecture</title>
+<meta name="claude:search" content="Architecture diagram of a Databricks medallion data platform for a dairy sales company: sources (Aiven Postgres, Kafka, files, API), ingestion, landing, bronze, silver, gold, compute, governance and consumers, drawn in four columns. Solid boxes are built, dashed boxes are planned. A table below compares it with a reference enterprise platform and lists the gaps.">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400&family=IBM+Plex+Sans:wght@400;600&display=swap" rel="stylesheet">
+<style>
+:root{
+  /* layout idea: the reference's four-column platform diagram, redrawn for this repo; solid = built, dashed = planned */
+  --bg:#f2f5fa; --panel:#ffffff; --panel2:#f6f8fc; --ink:#13213c; --muted:#56667f; --line:#c8d1df;
+  --navy:#14284b; --navy-ink:#ffffff; --built:#1d7a4f; --plan:#7a5cc2; --accent:#d9741a;
+  --lnd:#d9741a; --brz:#a8612b; --sil:#5f7590; --gld:#b98a0c; --srv:#7a5cc2;
+  --head:'IBM Plex Sans','Segoe UI',system-ui,sans-serif; --mono:'IBM Plex Mono',ui-monospace,Consolas,monospace;
+}
+@media (prefers-color-scheme: dark){:root:not([data-theme="light"]){
+  --bg:#0d1526; --panel:#15213a; --panel2:#1a2845; --ink:#e7edf8; --muted:#9fb0cb; --line:#2c3d5e;
+  --navy:#0a1730; --built:#3fbf86; --plan:#a78bf0; --accent:#f09040; --lnd:#e8873a; --brz:#c37a43; --sil:#7f96b2; --gld:#d1a21f; --srv:#a78bf0; color-scheme:dark}}
+:root[data-theme="dark"]{
+  --bg:#0d1526; --panel:#15213a; --panel2:#1a2845; --ink:#e7edf8; --muted:#9fb0cb; --line:#2c3d5e;
+  --navy:#0a1730; --built:#3fbf86; --plan:#a78bf0; --accent:#f09040; --lnd:#e8873a; --brz:#c37a43; --sil:#7f96b2; --gld:#d1a21f; --srv:#a78bf0; color-scheme:dark}
+*{box-sizing:border-box}
+html,body{margin:0}
+body{background:var(--bg);color:var(--ink);font:15px/1.5 var(--head)}
+header{background:var(--navy);color:var(--navy-ink);padding:22px max(16px,4vw)}
+header h1{margin:0 0 4px;font-size:26px;font-weight:600;letter-spacing:.01em;text-wrap:balance}
+header p{margin:0;color:#c3d0e8;font-size:14px}
+main{padding:20px max(16px,4vw) 40px;display:grid;gap:28px}
+figure{margin:0}
+.scroll{overflow-x:auto;background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:8px}
+svg{display:block;min-width:1100px;width:100%;height:auto;font-family:var(--head)}
+figcaption{color:var(--muted);font-size:13px;margin-top:8px;max-width:75ch}
+h2{font-size:19px;margin:0 0 10px;font-weight:600;text-wrap:balance}
+.tablewrap{overflow-x:auto;border:1px solid var(--line);border-radius:10px;background:var(--panel)}
+table{border-collapse:collapse;width:100%;min-width:900px;font-size:13.5px}
+th,td{text-align:left;vertical-align:top;padding:9px 12px;border-bottom:1px solid var(--line)}
+th{background:var(--panel2);font-weight:600;font-size:12px;letter-spacing:.05em;text-transform:uppercase;color:var(--muted)}
+tr:last-child td{border-bottom:0}
+td:first-child{font-weight:600;white-space:nowrap}
+.tag{display:inline-block;font-size:11.5px;font-weight:600;border-radius:999px;padding:1px 9px;white-space:nowrap}
+.same{background:color-mix(in srgb,var(--built) 18%,transparent);color:var(--built)}
+.part{background:color-mix(in srgb,var(--accent) 20%,transparent);color:var(--accent)}
+.gap{background:color-mix(in srgb,var(--plan) 20%,transparent);color:var(--plan)}
+.notes{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:14px}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:14px 16px}
+.card h3{margin:0 0 6px;font-size:15px}
+.card ul{margin:0;padding-left:18px;color:var(--muted);font-size:13.5px}
+/* svg styling through tokens */
+.col{fill:var(--panel2);stroke:var(--line)} .platform{fill:var(--panel);stroke:var(--accent);stroke-width:1.6}
+.sub{fill:var(--panel2);stroke:var(--line)} .box{fill:var(--panel);stroke:var(--line)} .stripe{fill:var(--built)}
+.plan{fill:none;stroke:var(--plan);stroke-width:1.3;stroke-dasharray:5 4} .legend{fill:var(--panel);stroke:var(--line)}
+.strip{fill:var(--panel);stroke:var(--line)} .list{fill:var(--panel);stroke:var(--line)}
+.colh{font-size:11.5px;font-weight:600;letter-spacing:.07em;fill:var(--muted)} .ph{font-size:15px;font-weight:600;fill:var(--accent);letter-spacing:.03em}
+.h{font-size:12.5px;font-weight:600;fill:var(--ink)} .s{font-size:11px;fill:var(--muted)} .m{font-size:10.2px;font-family:var(--mono);fill:var(--ink)}
+.hp{fill:var(--plan)} .lh{font-size:11.5px;font-weight:600;fill:#fff;letter-spacing:.05em} .lhs{font-size:9.5px;fill:#fff}
+.hdr-lnd{fill:var(--lnd)} .hdr-brz{fill:var(--brz)} .hdr-sil{fill:var(--sil)} .hdr-gld{fill:var(--gld)} .hdr-plan{fill:none;stroke:var(--plan);stroke-dasharray:5 4}
+.foot-lnd{fill:var(--lnd)} .foot-brz{fill:var(--brz)} .foot-sil{fill:var(--sil)} .foot-gld{fill:var(--gld)} .foot-plan{fill:none;stroke:var(--plan);stroke-dasharray:5 4}
+.tri{fill:var(--muted)} .arr{fill:none;stroke:var(--muted);stroke-width:1.5} .plan-arr{stroke:var(--plan);stroke-dasharray:5 4}
+</style></head>
+<body>
+<header><h1>Dairy Data Platform Architecture</h1>
+<p>Databricks Free Edition · medallion in 4 schemas · 46 metadata-driven jobs · 18 gold tables for BI</p></header>
+<main>
+<figure><div class="scroll">
+<svg viewBox="0 0 1500 812" role="img" aria-label="Four-column architecture: governance and sources on the left feed ingestion into landing, bronze, silver and gold storage inside the Databricks platform; compute, control plane and deployment sit below; planned serving layer and BI consumers on the right.">
+<defs>
+<marker id="ah" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="currentColor" style="color:var(--muted)"/></marker>
+<marker id="ahp" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="currentColor" style="color:var(--plan)"/></marker>
+</defs>
+<rect x="24" y="24" width="210" height="776" rx="8" class="col"/>
+<text x="36" y="46" class="colh">IDENTITY &amp; GOVERNANCE</text>
+<rect x="36" y="60" width="186" height="112" rx="6" class="box"/>
+<rect x="36" y="60" width="4" height="112" rx="2" class="stripe"/>
+<text x="50" y="82" class="h">Databricks sign-in</text>
+<text x="50" y="102" class="s">OAuth U2M (CLI profile)</text>
+<text x="50" y="118" class="s">one workspace user</text>
+<text x="50" y="134" class="s">no SCIM / SSO on Free</text>
+<rect x="36" y="180" width="186" height="112" rx="6" class="box"/>
+<rect x="36" y="180" width="4" height="112" rx="2" class="stripe"/>
+<text x="50" y="202" class="h">Unity Catalog</text>
+<text x="50" y="222" class="s">catalog: workspace</text>
+<text x="50" y="238" class="s">5 schemas: landing, brz,</text>
+<text x="50" y="254" class="s">sil, gld, etl</text>
+<text x="50" y="270" class="s">2 Volumes: raw, system</text>
+<rect x="36" y="300" width="186" height="112" rx="6" class="box"/>
+<rect x="36" y="300" width="4" height="112" rx="2" class="stripe"/>
+<text x="50" y="322" class="h">Secret scope: aiven</text>
+<text x="50" y="342" class="s">pg_host · pg_port · pg_user</text>
+<text x="50" y="358" class="s">pg_password · pg_db</text>
+<text x="50" y="374" class="s">kafka_bootstrap · kafka_user</text>
+<text x="50" y="390" class="s">kafka_password · kafka_ca_pem</text>
+<rect x="36" y="420" width="186" height="112" rx="6" class="box"/>
+<rect x="36" y="420" width="4" height="112" rx="2" class="stripe"/>
+<text x="50" y="442" class="h">Data-quality gate</text>
+<text x="50" y="462" class="s">dq_checks after gold</text>
+<text x="50" y="478" class="s">36 checks, 33 HARD</text>
+<text x="50" y="494" class="s">keys, hierarchy, stock,</text>
+<text x="50" y="510" class="s">P&amp;L reconciliation</text>
+<rect x="36" y="540" width="186" height="112" rx="6" class="plan"/>
+<text x="50" y="562" class="h hp">Row filter by hierarchy</text>
+<text x="50" y="582" class="s">RSM / ASM see their own</text>
+<text x="50" y="598" class="s">region and team, using</text>
+<text x="50" y="614" class="s">gld_d_sales_hierarchy</text>
+<rect x="36" y="660" width="186" height="112" rx="6" class="plan"/>
+<text x="50" y="682" class="h hp">Column mask / ABAC</text>
+<text x="50" y="702" class="s">mask personal fields</text>
+<text x="50" y="718" class="s">(email, salary) with tags</text>
+<text x="50" y="734" class="s">CMK: not on Free Edition</text>
+<rect x="252" y="24" width="214" height="776" rx="8" class="col"/>
+<text x="264" y="46" class="colh">DATA SOURCES</text>
+<rect x="264" y="60" width="190" height="140" rx="6" class="box"/>
+<rect x="264" y="60" width="4" height="140" rx="2" class="stripe"/>
+<text x="278" y="82" class="h">Aiven Postgres</text>
+<text x="278" y="102" class="s">DMS operational database</text>
+<text x="278" y="118" class="s">outlet, sales_order lines</text>
+<text x="278" y="134" class="s">JDBC over SSL, incremental</text>
+<text x="278" y="150" class="s">(updated_at watermark)</text>
+<rect x="264" y="214" width="190" height="140" rx="6" class="box"/>
+<rect x="264" y="214" width="4" height="140" rx="2" class="stripe"/>
+<text x="278" y="236" class="h">Aiven Kafka</text>
+<text x="278" y="256" class="s">field app check-ins</text>
+<text x="278" y="272" class="s">topic visit.checkin</text>
+<text x="278" y="288" class="s">SASL_SSL (SCRAM)</text>
+<text x="278" y="304" class="s">JSON, duplicates possible</text>
+<rect x="264" y="368" width="190" height="140" rx="6" class="box"/>
+<rect x="264" y="368" width="4" height="140" rx="2" class="stripe"/>
+<text x="278" y="390" class="h">Source files</text>
+<text x="278" y="410" class="s">HRM, ERP, WMS, DMS</text>
+<text x="278" y="426" class="s">CSV snapshots + change files</text>
+<text x="278" y="442" class="s">landed in a UC Volume</text>
+<text x="278" y="458" class="s">11 feeds</text>
+<rect x="264" y="522" width="190" height="140" rx="6" class="box"/>
+<rect x="264" y="522" width="4" height="140" rx="2" class="stripe"/>
+<text x="278" y="544" class="h">Public API</text>
+<text x="278" y="564" class="s">Nager.Date holidays (VN)</text>
+<text x="278" y="580" class="s">+ holidays package for</text>
+<text x="278" y="596" class="s">lunar holidays (Tet)</text>
+<text x="278" y="612" class="s">JSON file per year</text>
+<rect x="264" y="692" width="190" height="96" rx="6" class="legend"/>
+<text x="276" y="712" class="colh">LEGEND</text>
+<rect x="276" y="722" width="22" height="12" rx="2" class="box"/><rect x="276" y="722" width="4" height="12" class="stripe"/>
+<text x="306" y="732" class="s">built and verified</text>
+<rect x="276" y="744" width="22" height="12" rx="2" class="plan"/>
+<text x="306" y="754" class="s">planned (gap vs reference)</text>
+<text x="276" y="778" class="s">counts are from the workspace</text>
+<rect x="484" y="24" width="720" height="776" rx="8" class="platform"/>
+<text x="498" y="46" class="ph">DATABRICKS DATA PLATFORM</text>
+<text x="498" y="64" class="s">Free Edition workspace · serverless · dev target · Unity Catalog catalog “workspace”</text>
+<text x="498" y="80" class="s"></text>
+<rect x="496" y="92" width="172" height="374" rx="6" class="sub"/>
+<text x="508" y="110" class="colh">INGESTION</text>
+<rect x="504" y="122" width="156" height="44" rx="6" class="box"/>
+<rect x="504" y="122" width="4" height="44" rx="2" class="stripe"/>
+<text x="518" y="144" class="h">Lakeflow Jobs</text>
+<text x="518" y="164" class="s">metadata-driven (46 jobs)</text>
+<rect x="504" y="176" width="156" height="62" rx="6" class="box"/>
+<rect x="504" y="176" width="4" height="62" rx="2" class="stripe"/>
+<text x="518" y="198" class="h">JDBC incremental</text>
+<text x="518" y="218" class="s">Postgres → brz_pg_*</text>
+<text x="518" y="234" class="s">updated_at watermark</text>
+<rect x="504" y="248" width="156" height="62" rx="6" class="box"/>
+<rect x="504" y="248" width="4" height="62" rx="2" class="stripe"/>
+<text x="518" y="270" class="h">Structured Streaming</text>
+<text x="518" y="290" class="s">Kafka → brz_kafka_*</text>
+<text x="518" y="306" class="s">availableNow + checkpoint</text>
+<rect x="504" y="320" width="156" height="62" rx="6" class="box"/>
+<rect x="504" y="320" width="4" height="62" rx="2" class="stripe"/>
+<text x="518" y="342" class="h">File feeds</text>
+<text x="518" y="362" class="s">CSV → Volume → bronze</text>
+<text x="518" y="378" class="s">strings; silver casts</text>
+<rect x="504" y="392" width="156" height="62" rx="6" class="box"/>
+<rect x="504" y="392" width="4" height="62" rx="2" class="stripe"/>
+<text x="518" y="414" class="h">REST notebook</text>
+<text x="518" y="434" class="s">API → JSON → bronze</text>
+<text x="518" y="450" class="s">daily refresh</text>
+<path d="M454,130 H472 V207 H502" class="arr" marker-end="url(#ah)"/>
+<path d="M454,284 H472 V279 H502" class="arr" marker-end="url(#ah)"/>
+<path d="M454,438 H477 V351 H502" class="arr" marker-end="url(#ah)"/>
+<path d="M454,592 H482 V423 H502" class="arr" marker-end="url(#ah)"/>
+<rect x="678" y="92" width="514" height="374" rx="6" class="sub"/>
+<text x="690" y="110" class="colh">MEDALLION STORAGE</text>
+<path d="M668,290 H676" class="arr" marker-end="url(#ah)"/>
+<rect x="686" y="118" width="96" height="34" class="hdr-lnd"/>
+<text x="734" y="133" class="lh" text-anchor="middle">LANDING</text>
+<text x="734" y="146" class="lhs" text-anchor="middle">landing.raw</text>
+<rect x="686" y="152" width="96" height="294" class="list"/>
+<text x="692" y="166" class="m">hr/employee</text>
+<text x="692" y="182" class="m">erp/material</text>
+<text x="692" y="198" class="m">erp/account</text>
+<text x="692" y="214" class="m">erp/opex_monthly</text>
+<text x="692" y="230" class="m">erp/sales_target</text>
+<text x="692" y="246" class="m">wms/warehouse</text>
+<text x="692" y="262" class="m">wms/stock_snapshot</text>
+<text x="692" y="278" class="m">dms/distributor</text>
+<text x="692" y="294" class="m">dms/geography</text>
+<text x="692" y="310" class="m">dms/visit_plan</text>
+<text x="692" y="326" class="m">api/holiday</text>
+<rect x="686" y="446" width="96" height="18" class="foot-lnd"/>
+<text x="734" y="459" class="lhs" text-anchor="middle">11 feeds</text>
+<polygon points="783,131 787,135 783,139" class="tri"/>
+<rect x="788" y="118" width="96" height="34" class="hdr-brz"/>
+<text x="836" y="133" class="lh" text-anchor="middle">BRONZE</text>
+<text x="836" y="146" class="lhs" text-anchor="middle">schema brz</text>
+<rect x="788" y="152" width="96" height="294" class="list"/>
+<text x="794" y="166" class="m">hr_employee</text>
+<text x="794" y="182" class="m">erp_material</text>
+<text x="794" y="198" class="m">erp_account</text>
+<text x="794" y="214" class="m">erp_opex_monthly</text>
+<text x="794" y="230" class="m">erp_sales_target</text>
+<text x="794" y="246" class="m">wms_warehouse</text>
+<text x="794" y="262" class="m">wms_stock_snapshot</text>
+<text x="794" y="278" class="m">dms_distributor</text>
+<text x="794" y="294" class="m">dms_geography</text>
+<text x="794" y="310" class="m">dms_visit_plan</text>
+<text x="794" y="326" class="m">api_holiday</text>
+<text x="794" y="342" class="m">pg_outlet</text>
+<text x="794" y="358" class="m">pg_sales_order</text>
+<text x="794" y="374" class="m">kafka_visit_checkin</text>
+<rect x="788" y="446" width="96" height="18" class="foot-brz"/>
+<text x="836" y="459" class="lhs" text-anchor="middle">14 tables</text>
+<polygon points="885,131 889,135 885,139" class="tri"/>
+<rect x="890" y="118" width="96" height="34" class="hdr-sil"/>
+<text x="938" y="133" class="lh" text-anchor="middle">SILVER</text>
+<text x="938" y="146" class="lhs" text-anchor="middle">schema sil</text>
+<rect x="890" y="152" width="96" height="294" class="list"/>
+<text x="896" y="166" class="m">m_employee · scd2</text>
+<text x="896" y="182" class="m">m_outlet · scd2</text>
+<text x="896" y="198" class="m">m_product</text>
+<text x="896" y="214" class="m">m_distributor</text>
+<text x="896" y="230" class="m">m_warehouse</text>
+<text x="896" y="246" class="m">m_geography</text>
+<text x="896" y="262" class="m">m_account</text>
+<text x="896" y="278" class="m">m_holiday</text>
+<text x="896" y="294" class="m">f_sales_order</text>
+<text x="896" y="310" class="m">f_visit_plan</text>
+<text x="896" y="326" class="m">f_visit_checkin</text>
+<text x="896" y="342" class="m">f_stock_snapshot</text>
+<text x="896" y="358" class="m">f_opex_monthly</text>
+<text x="896" y="374" class="m">f_sales_target</text>
+<rect x="890" y="446" width="96" height="18" class="foot-sil"/>
+<text x="938" y="459" class="lhs" text-anchor="middle">14 tables</text>
+<polygon points="987,131 991,135 987,139" class="tri"/>
+<rect x="992" y="118" width="96" height="34" class="hdr-gld"/>
+<text x="1040" y="133" class="lh" text-anchor="middle">GOLD</text>
+<text x="1040" y="146" class="lhs" text-anchor="middle">schema gld · star</text>
+<rect x="992" y="152" width="96" height="294" class="list"/>
+<text x="998" y="166" class="m">d_date</text>
+<text x="998" y="182" class="m">d_product</text>
+<text x="998" y="198" class="m">d_employee</text>
+<text x="998" y="214" class="m">d_sales_hierarchy</text>
+<text x="998" y="230" class="m">d_outlet</text>
+<text x="998" y="246" class="m">d_distributor</text>
+<text x="998" y="262" class="m">d_warehouse</text>
+<text x="998" y="278" class="m">d_geography</text>
+<text x="998" y="294" class="m">d_channel</text>
+<text x="998" y="310" class="m">d_account</text>
+<text x="998" y="326" class="m">f_sales</text>
+<text x="998" y="342" class="m">f_visit</text>
+<text x="998" y="358" class="m">f_stock_snapshot</text>
+<text x="998" y="374" class="m">f_sales_target</text>
+<text x="998" y="390" class="m">f_pnl_monthly</text>
+<text x="998" y="406" class="m">a_sales_achievement</text>
+<text x="998" y="422" class="m">a_stock_cover</text>
+<text x="998" y="438" class="m">a_pnl_summary</text>
+<rect x="992" y="446" width="96" height="18" class="foot-gld"/>
+<text x="1040" y="459" class="lhs" text-anchor="middle">18 tables</text>
+<polygon points="1089,131 1093,135 1089,139" class="tri"/>
+<rect x="1094" y="118" width="96" height="34" class="hdr-plan"/>
+<text x="1142" y="133" class="lh hp" text-anchor="middle">SERVING</text>
+<text x="1142" y="146" class="lhs hp" text-anchor="middle">planned</text>
+<rect x="1094" y="152" width="96" height="294" class="plan"/>
+<text x="1100" y="166" class="m hp">AI/BI dashboard</text>
+<text x="1100" y="182" class="m hp">SQL views for BI</text>
+<text x="1100" y="198" class="m hp">metric views (KPIs)</text>
+<text x="1100" y="214" class="m hp">Genie space on gld</text>
+<text x="1100" y="230" class="m hp">row filter by RSM/ASM</text>
+<rect x="1094" y="446" width="96" height="18" class="foot-plan"/>
+<text x="1142" y="459" class="lhs hp" text-anchor="middle">planned</text>
+<rect x="496" y="476" width="696" height="28" rx="4" class="strip"/>
+<text x="844" y="494" class="s" text-anchor="middle">Delta Lake · MERGE · SCD2 with as-of joins · append change feed · overwrite · period load · time travel</text>
+<rect x="496" y="516" width="696" height="176" rx="6" class="sub"/>
+<text x="508" y="534" class="colh">COMPUTE &amp; ORCHESTRATION</text>
+<rect x="508" y="546" width="128" height="134" rx="6" class="box"/>
+<rect x="508" y="546" width="4" height="134" rx="2" class="stripe"/>
+<text x="522" y="568" class="h">Serverless compute</text>
+<text x="522" y="588" class="s">notebook and job tasks</text>
+<text x="522" y="604" class="s">no custom clusters or</text>
+<text x="522" y="620" class="s">pools on Free Edition</text>
+<text x="522" y="636" class="s">scaled by Databricks</text>
+<rect x="644" y="546" width="128" height="134" rx="6" class="box"/>
+<rect x="644" y="546" width="4" height="134" rx="2" class="stripe"/>
+<text x="658" y="568" class="h">Lakeflow Jobs (5)</text>
+<text x="658" y="588" class="s">setup · daily_etl</text>
+<text x="658" y="604" class="s">pg_demo · hr_change</text>
+<text x="658" y="620" class="s">kafka_checkin</text>
+<text x="658" y="636" class="s">no schedule yet</text>
+<rect x="780" y="546" width="128" height="134" rx="6" class="box"/>
+<rect x="780" y="546" width="4" height="134" rx="2" class="stripe"/>
+<text x="794" y="568" class="h">Orchestrator</text>
+<text x="794" y="588" class="s">orch_master per layer</text>
+<text x="794" y="604" class="s">dependency levels</text>
+<text x="794" y="620" class="s">thread pool (6), in-process</text>
+<text x="794" y="636" class="s">stops on a failed level</text>
+<rect x="916" y="546" width="128" height="134" rx="6" class="box"/>
+<rect x="916" y="546" width="4" height="134" rx="2" class="stripe"/>
+<text x="930" y="568" class="h">SQL warehouse</text>
+<text x="930" y="588" class="s">Serverless Starter</text>
+<text x="930" y="604" class="s">2X-Small</text>
+<text x="930" y="620" class="s">used for checks, ready</text>
+<text x="930" y="636" class="s">for BI and dashboards</text>
+<rect x="1052" y="546" width="128" height="134" rx="6" class="box"/>
+<rect x="1052" y="546" width="4" height="134" rx="2" class="stripe"/>
+<text x="1066" y="568" class="h">Monitoring</text>
+<text x="1066" y="588" class="s">etl_log per job</text>
+<text x="1066" y="604" class="s">etl_batch per run</text>
+<text x="1066" y="620" class="s">etl_dq_result</text>
+<text x="1066" y="636" class="s">no alerts on Free</text>
+<rect x="496" y="704" width="696" height="34" rx="4" class="strip"/>
+<text x="508" y="725" class="s">CONTROL PLANE   catalog.etl: etl_job (46 jobs) · etl_log · etl_batch · etl_dq_result</text>
+<rect x="496" y="748" width="440" height="44" rx="4" class="box"/><rect x="496" y="748" width="4" height="44" rx="2" class="stripe"/>
+<text x="510" y="768" class="h">CI/CD  local folder → bundle validate → deploy → run</text>
+<text x="510" y="784" class="s">Databricks Asset Bundle, target dev (profile y)</text>
+<rect x="946" y="748" width="246" height="44" rx="4" class="plan"/>
+<text x="958" y="768" class="h hp">Git repo + CI pipeline</text>
+<text x="958" y="784" class="s hp">planned (folder is not a git repo)</text>
+<rect x="1220" y="24" width="258" height="776" rx="8" class="col"/>
+<text x="1232" y="46" class="colh">CONSUMERS</text>
+<path d="M1192,290 H1218" class="arr plan-arr" marker-end="url(#ahp)"/>
+<rect x="1232" y="60" width="234" height="110" rx="6" class="plan"/>
+<text x="1246" y="82" class="h hp">Power BI / BI tools</text>
+<text x="1246" y="102" class="s">Import or DirectQuery on the</text>
+<text x="1246" y="118" class="s">gld star schema through</text>
+<text x="1246" y="134" class="s">the SQL warehouse</text>
+<rect x="1232" y="180" width="234" height="110" rx="6" class="plan"/>
+<text x="1246" y="202" class="h hp">AI/BI dashboard</text>
+<text x="1246" y="222" class="s">sales achievement, stock</text>
+<text x="1246" y="238" class="s">cover and P&amp;L by region</text>
+<text x="1246" y="254" class="s">on the gld_a_* tables</text>
+<rect x="1232" y="300" width="234" height="110" rx="6" class="plan"/>
+<text x="1246" y="322" class="h hp">Genie</text>
+<text x="1246" y="342" class="s">ask questions in plain</text>
+<text x="1246" y="358" class="s">language over gld</text>
+<text x="1246" y="374" class="s">(needs table comments)</text>
+<rect x="1232" y="420" width="234" height="214" rx="6" class="box"/>
+<rect x="1232" y="420" width="4" height="214" rx="2" class="stripe"/>
+<text x="1246" y="442" class="h">4 data products (gold tables)</text>
+<text x="1246" y="462" class="s">Sales &amp; achievement</text>
+<text x="1246" y="478" class="s">  gld_f_sales</text>
+<text x="1246" y="494" class="s">  gld_a_sales_achievement</text>
+<text x="1246" y="510" class="s">Field visits</text>
+<text x="1246" y="526" class="s">  gld_f_visit</text>
+<text x="1246" y="542" class="s">Stock &amp; distribution</text>
+<text x="1246" y="558" class="s">  gld_f_stock_snapshot</text>
+<text x="1246" y="574" class="s">  gld_a_stock_cover</text>
+<text x="1246" y="590" class="s">Company income</text>
+<text x="1246" y="606" class="s">  gld_f_pnl_monthly</text>
+<text x="1246" y="622" class="s">  gld_a_pnl_summary</text>
+<rect x="1232" y="644" width="234" height="126" rx="6" class="plan"/>
+<text x="1246" y="666" class="h hp">Row-level security</text>
+<text x="1246" y="686" class="s">RSM / ASM see only their own</text>
+<text x="1246" y="702" class="s">region and team through a</text>
+<text x="1246" y="718" class="s">UC row filter on</text>
+<text x="1246" y="734" class="s">gld_d_sales_hierarchy</text>
+</svg></div>
+<figcaption>Solid boxes with a green edge exist in the workspace and were checked by running the pipeline. Dashed purple boxes are not built yet and mark where your reference diagram goes further. Table counts come from the current run.</figcaption></figure>
+
+<section><h2>Your platform against the reference</h2>
+<div class="tablewrap"><table>
+<thead><tr><th>Area</th><th>Reference diagram</th><th>This platform now</th><th>Status</th><th>Next step</th></tr></thead>
+<tbody>
+<tr><td>Scale</td><td>5 workspaces (prod, uat, ci) on one shared Unity Catalog metastore</td><td>1 Free Edition workspace, 1 catalog, target dev</td><td><span class='tag gap'>Gap</span></td><td>Add uat and prod targets to databricks.yml when you move to a paid workspace.</td></tr>
+<tr><td>Identity</td><td>Azure AD + SCIM, OAuth M2M, PAT</td><td>OAuth U2M through the CLI profile</td><td><span class='tag part'>Partly</span></td><td>Use a service principal (M2M) for deployments once CI exists.</td></tr>
+<tr><td>Governance</td><td>Column masks, row filters, ABAC policies, customer-managed keys</td><td>Unity Catalog schemas, one secret scope, data-quality gate</td><td><span class='tag gap'>Gap</span></td><td>Row filter by RSM/ASM on gld_d_sales_hierarchy first; masks for email and salary-type fields.</td></tr>
+<tr><td>Sources</td><td>70+ databases, Kafka/Event Hub, REST APIs, ad platforms, manual CSV</td><td>Aiven Postgres, Aiven Kafka, holiday API, HRM/ERP/WMS/DMS files</td><td><span class='tag same'>Matches</span></td><td>Same patterns at small scale. A new database is a new etl_job row.</td></tr>
+<tr><td>Ingestion</td><td>Config-driven JDBC jobs, always-on DLT for Kafka, Auto Loader + ADF</td><td>Metadata-driven JDBC incremental, availableNow streaming, file feeds, REST notebook</td><td><span class='tag part'>Partly</span></td><td>Move file feeds to Auto Loader; consider declarative pipelines if you need always-on streaming.</td></tr>
+<tr><td>Medallion</td><td>4 tiers per domain (landing, staging, warehouse, serving), many schemas</td><td>Landing + bronze, silver, gold in 4 schemas, one domain, 46 tables</td><td><span class='tag part'>Partly</span></td><td>Split schemas per domain when a second domain arrives; add the serving layer (views, metric views).</td></tr>
+<tr><td>Delta features</td><td>Deletion vectors, liquid clustering, optimized writes, auto compaction</td><td>Delta defaults; MERGE, SCD2, period loads</td><td><span class='tag gap'>Gap</span></td><td>Liquid clustering on gld_f_sales and gld_f_stock_snapshot; scheduled OPTIMIZE.</td></tr>
+<tr><td>Compute</td><td>All-purpose, job clusters, SQL warehouses, serverless, instance pool</td><td>Serverless notebooks and a Serverless Starter warehouse</td><td><span class='tag same'>Matches</span></td><td>Free Edition allows nothing else. Cost controls only matter on a paid workspace.</td></tr>
+<tr><td>Orchestration</td><td>Workflows + ADF</td><td>Lakeflow Jobs + your own orchestrator (dependency levels, thread pool)</td><td><span class='tag part'>Partly</span></td><td>Add a schedule and failure alerts to dp_daily_etl.</td></tr>
+<tr><td>CI/CD</td><td>GitLab → bundle deploy → CLI → Jenkins</td><td>Local folder → bundle deploy</td><td><span class='tag gap'>Gap</span></td><td>Put the folder in git first; then a pipeline that runs bundle validate and deploy.</td></tr>
+<tr><td>Consumers</td><td>Power BI, Genie, 6 data products, shared schemas</td><td>None yet; gold star schema and aggregates are ready</td><td><span class='tag gap'>Gap</span></td><td>AI/BI dashboard on gld_a_*, then a Power BI model and a Genie space.</td></tr>
+<tr><td>Quality and audit</td><td>Audit scope of 98 criteria across 5 workspaces</td><td>36 automated data checks per run in etl_dq_result</td><td><span class='tag part'>Partly</span></td><td>Add alerts on failed checks and use Unity Catalog lineage for impact analysis.</td></tr>
+</tbody></table></div></section>
+
+<section class="notes">
+<div class="card"><h3>Where this build is stronger</h3><ul>
+<li>One generated company universe, so keys match across HR, ERP, warehouse, Postgres and Kafka.</li>
+<li>A data-quality gate that proves the P&amp;L reconciles to sales and that every fact resolves to a dimension.</li>
+<li>SCD2 history with as-of joins, so a moved outlet keeps its old sales under the old salesman.</li>
+</ul></div>
+<div class="card"><h3>Closest steps toward the reference</h3><ul>
+<li>Put the folder in git and add a validate/deploy pipeline.</li>
+<li>Build the serving layer and one AI/BI dashboard on gld_a_*.</li>
+<li>Add row filters by RSM/ASM, then split schemas per domain when you add one.</li>
+</ul></div>
+</section>
+</main></body></html>

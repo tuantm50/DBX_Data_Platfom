@@ -1,0 +1,29 @@
+resources:
+  schemas:
+    landing:
+      catalog_name: ${var.catalog}
+      name: landing
+    brz:
+      catalog_name: ${var.catalog}
+      name: brz
+    sil:
+      catalog_name: ${var.catalog}
+      name: sil
+    gld:
+      catalog_name: ${var.catalog}
+      name: gld
+    etl:
+      catalog_name: ${var.catalog}
+      name: etl
+
+  volumes:
+    raw:
+      catalog_name: ${var.catalog}
+      schema_name: landing
+      name: raw
+      comment: Landing zone for source files
+    system:
+      catalog_name: ${var.catalog}
+      schema_name: landing
+      name: system
+      comment: ETL system files

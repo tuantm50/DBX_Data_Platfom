@@ -1,0 +1,117 @@
+resources:
+  jobs:
+    # One-off: create control tables, generate sample source files, load etl_job metadata
+    job_setup:
+      name: dp_setup
+      tasks:
+        - task_key: init_tables
+          notebook_task:
+            notebook_path: ../src/setup/init_tables.py
+            base_parameters: { CATALOG: "${var.catalog}" }
+        - task_key: generate_sample_data
+          depends_on: [{ task_key: init_tables }]
+          notebook_task:
+            notebook_path: ../src/setup/generate_sample_data.py
+            base_parameters: { CATALOG: "${var.catalog}", MODE: full }
+        - task_key: ingest_holidays_backfill
+          notebook_task:
+            notebook_path: ../src/ingest/ingest_holidays_api.py
+            base_parameters: { CATALOG: "${var.catalog}", FROM_YEAR: "1999", TO_YEAR: "2027", COUNTRY: VN }
+        - task_key: load_metadata
+          depends_on: [{ task_key: init_tables }]
+          notebook_task:
+            notebook_path: ../src/setup/load_metadata.py
+            base_parameters: { CATALOG: "${var.catalog}" }
+
+    # HR business change: one SM moves to another SS (SCD2 in silver/gold). Pair it with job_pg_demo MODE=update.
+    job_hr_change:
+      name: dp_hr_change
+      tasks:
+        - task_key: hr_change
+          notebook_task:
+            notebook_path: ../src/setup/generate_sample_data.py
+            base_parameters: { CATALOG: "${var.catalog}", MODE: hr_change }
+
+    # Aiven Postgres demo data. Run: databricks bundle run job_pg_demo --params MODE=seed   (or MODE=update)
+    job_pg_demo:
+      name: dp_pg_demo
+      parameters:
+        - { name: MODE, default: seed }
+      tasks:
+        - task_key: seed_postgres
+          notebook_task:
+            notebook_path: ../src/setup/seed_postgres.py
+            base_parameters: { MODE: "{{job.parameters.MODE}}" }
+
+    # Aiven Kafka: produce demo check-in events, then consume the topic into bronze (availableNow micro-batch)
+    job_kafka_checkin:
+      name: dp_kafka_checkin
+      max_concurrent_runs: 1
+      parameters:
+        - { name: DAYS_BACK, default: "1" }      # 1 = yesterday + today
+      tasks:
+        - task_key: produce_checkins
+          notebook_task:
+            notebook_path: ../src/setup/simulate_checkins.py
+            base_parameters: { DAYS_BACK: "{{job.parameters.DAYS_BACK}}" }
+        - task_key: ingest_kafka
+          depends_on: [{ task_key: produce_checkins }]
+          notebook_task:
+            notebook_path: ../src/ingest/ingest_kafka.py
+            base_parameters: { CATALOG: "${var.catalog}", BATCH_ID: "{{job.run_id}}" }
+
+    # Daily medallion run: bronze -> silver -> gold, each layer driven by etl_job metadata
+    job_daily_etl:
+      name: dp_daily_etl
+      max_concurrent_runs: 1
+      tasks:
+        # refresh holiday files (current year + next year); history was loaded by job_setup
+        - task_key: ingest_api
+          notebook_task:
+            notebook_path: ../src/ingest/ingest_holidays_api.py
+            base_parameters: { CATALOG: "${var.catalog}", COUNTRY: VN }
+        - task_key: bronze
+          depends_on: [{ task_key: ingest_api }]
+          notebook_task:
+            notebook_path: ../src/orchestrator/orch_master.py
+            base_parameters:
+              CATALOG: "${var.catalog}"
+              BATCH_GROUP: "${var.batch_group}"
+              LAYER: BRZ
+              BATCH_ID: "{{job.run_id}}"
+        - task_key: silver
+          depends_on: [{ task_key: bronze }]
+          notebook_task:
+            notebook_path: ../src/orchestrator/orch_master.py
+            base_parameters:
+              CATALOG: "${var.catalog}"
+              BATCH_GROUP: "${var.batch_group}"
+              LAYER: SIL
+              BATCH_ID: "{{job.run_id}}"
+        - task_key: gold
+          depends_on: [{ task_key: silver }]
+          notebook_task:
+            notebook_path: ../src/orchestrator/orch_master.py
+            base_parameters:
+              CATALOG: "${var.catalog}"
+              BATCH_GROUP: "${var.batch_group}"
+              LAYER: GLD
+              BATCH_ID: "{{job.run_id}}"
+        - task_key: dq_checks
+          depends_on: [{ task_key: gold }]
+          notebook_task:
+            notebook_path: ../src/quality/dq_checks.py
+            base_parameters:
+              CATALOG: "${var.catalog}"
+              BATCH_ID: "{{job.run_id}}"
+        - task_key: end_batch
+          depends_on: [{ task_key: dq_checks }]
+          run_if: ALL_DONE
+          notebook_task:
+            notebook_path: ../src/orchestrator/end_batch.py
+            base_parameters:
+              CATALOG: "${var.catalog}"
+              BATCH_GROUP: "${var.batch_group}"
+              BATCH_ID: "{{job.run_id}}"
+      # Free Edition: serverless only, no email alerts configured. Add schedule when ready:
+      # schedule: { quartz_cron_expression: "0 0 2 * * ?", timezone_id: Asia/Saigon, pause_status: PAUSED }
