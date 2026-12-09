@@ -64,6 +64,11 @@ resources:
     job_daily_etl:
       name: dp_daily_etl
       max_concurrent_runs: 1
+      performance_target: STANDARD
+      schedule:
+        quartz_cron_expression: "0 0 1 * * ?"
+        timezone_id: Asia/Saigon
+        pause_status: UNPAUSED
       tasks:
         # refresh holiday files (current year + next year); history was loaded by job_setup
         - task_key: ingest_api
@@ -113,5 +118,4 @@ resources:
               CATALOG: "${var.catalog}"
               BATCH_GROUP: "${var.batch_group}"
               BATCH_ID: "{{job.run_id}}"
-      # Free Edition: serverless only, no email alerts configured. Add schedule when ready:
-      # schedule: { quartz_cron_expression: "0 0 2 * * ?", timezone_id: Asia/Saigon, pause_status: PAUSED }
+      # Free Edition: serverless only, no email alerts configured.
