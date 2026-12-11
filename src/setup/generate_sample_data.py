@@ -4,6 +4,7 @@
 #   DMS reference: dms/{distributor,geography,visit_plan}
 # (outlet + sales_order live in Aiven Postgres: see seed_postgres.py; check-ins in Kafka: simulate_checkins.py)
 # MODE=full       : (re)write all feeds
+# MODE=daily      : rewrite only the feeds that move with time (stock, visit plan, targets, opex) up to today (Vietnam date)
 # MODE=hr_change  : add an HR change file (one SM moves to another SS of the same distributor) -> SCD2 in silver/gold
 import csv, os, shutil, sys
 from datetime import datetime
@@ -36,6 +37,17 @@ if mode == "full":
             shutil.rmtree(d)                      # full snapshot semantics
         write_csv(d, cols, rows, name.split("/")[1] + ".csv")
         print(f"{name}: {len(rows)} rows")
+elif mode == "daily":
+    # advance the time-dependent feeds to today (stock, visit plan, targets, opex); master feeds and HR change files stay
+    h = U.build_history(u, start, end)
+    feeds = U.file_feeds(u, h)
+    for name in ("wms/stock_snapshot", "dms/visit_plan", "erp/sales_target", "erp/opex_monthly"):
+        cols, rows = feeds[name]
+        d = f"{root}/{name}"
+        if os.path.isdir(d):
+            shutil.rmtree(d)
+        write_csv(d, cols, rows, name.split("/")[1] + ".csv")
+        print(f"{name}: {len(rows)} rows up to {end}")
 elif mode == "hr_change":
     upd = U.pick_update(u)
     row = dict(u.employee_by_code[upd["sm_code"]], manager_code=upd["new_ss"],
@@ -44,4 +56,4 @@ elif mode == "hr_change":
     write_csv(f"{root}/hr/employee", cols, [[row[c] for c in cols]], f"employee_change_{datetime.now():%Y%m%d%H%M%S}.csv")
     print(f"HR change: {upd['sm_code']} moved {upd['old_ss']} -> {upd['new_ss']} (ASM {upd['new_asm']})")
 else:
-    raise ValueError("MODE must be full or hr_change")
+    raise ValueError("MODE must be full, daily or hr_change")

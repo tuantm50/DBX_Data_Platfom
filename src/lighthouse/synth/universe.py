@@ -216,7 +216,7 @@ def build_master(seed=SEED):
 
 def default_window(today=None):
     """History = first day of the month two months back .. today (3 months incl. the current partial month)."""
-    today = today or date.today()
+    today = today or datetime.now(ICT).date()     # Vietnam date, not the serverless UTC date
     y, m = today.year, today.month - 2
     if m < 1:
         y, m = y - 1, m + 12

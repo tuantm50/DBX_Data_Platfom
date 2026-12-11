@@ -2,11 +2,12 @@
 # Aiven Postgres = DMS operational source (public.outlet, public.sales_order), generated from the shared dairy universe
 # so every outlet/salesman/distributor/sku code matches the HR, ERP and WMS file feeds.
 #   MODE=seed   : drop + recreate both tables and load all history
+#   MODE=daily  : append order lines for the days since the last load up to today (used by the daily job)
 #   MODE=update : business change from universe.pick_update(): 6 outlets move to another SM (new route),
 #                 10 order lines are corrected, and the moved outlets get a new order today from their new SM
 # Pure-python pg8000 is used (psycopg2's native libpq aborts the serverless Python process).
 import os, ssl, subprocess, sys, time
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 
 sys.path.append(os.path.abspath(".."))
 from lighthouse.synth import universe as U
@@ -76,6 +77,22 @@ if mode == "seed":
     insert_many("outlet", U.OUTLET_COLS, [[o[c] for c in U.OUTLET_COLS] for o in u.outlets])
     insert_many("sales_order", U.ORDER_COLS, [[o[c] for c in U.ORDER_COLS] for o in h.orders])
 
+elif mode == "daily":
+    # append the order lines of the days not loaded yet (last regular order date + 1 .. today); per-day RNG makes them
+    # identical to what a full seed would have produced. Update-mode orders (SOU...) are ignored for the watermark.
+    guard("sales_order")
+    cur.execute("SELECT max(order_date) FROM public.sales_order WHERE order_id NOT LIKE 'SOU%'")
+    last = cur.fetchone()[0]
+    if last is None:
+        raise RuntimeError("sales_order is empty - run MODE=seed first")
+    first = last + timedelta(days=1)
+    if first > end:
+        print(f"already up to date ({last})")
+    else:
+        h = U.build_history(u, first, end)
+        insert_many("sales_order", U.ORDER_COLS, [[o[c] for c in U.ORDER_COLS] for o in h.orders])
+        print(f"added {len(h.orders)} order lines for {first} .. {end}")
+
 elif mode == "update":
     for t in ("outlet", "sales_order"):
         guard(t)
@@ -110,7 +127,7 @@ elif mode == "update":
     insert_many("sales_order", U.ORDER_COLS, new)
     print("business change:", upd)
 else:
-    raise ValueError("MODE must be seed or update")
+    raise ValueError("MODE must be seed, daily or update")
 
 for t in ("outlet", "sales_order"):
     cur.execute(f"SELECT count(*), max(updated_at) FROM public.{t}")

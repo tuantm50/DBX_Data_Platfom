@@ -70,13 +70,31 @@ resources:
         timezone_id: Asia/Saigon
         pause_status: UNPAUSED
       tasks:
+        # demo only: the source systems "produce" the new day (new orders in Postgres, check-ins in Kafka, refreshed files)
+        - task_key: sim_files
+          notebook_task:
+            notebook_path: ../src/setup/generate_sample_data.py
+            base_parameters: { CATALOG: "${var.catalog}", MODE: daily }
+        - task_key: sim_postgres
+          notebook_task:
+            notebook_path: ../src/setup/seed_postgres.py
+            base_parameters: { MODE: daily }
+        - task_key: sim_kafka
+          notebook_task:
+            notebook_path: ../src/setup/simulate_checkins.py
+            base_parameters: { DAYS_BACK: "1" }
+        - task_key: ingest_kafka
+          depends_on: [{ task_key: sim_kafka }]
+          notebook_task:
+            notebook_path: ../src/ingest/ingest_kafka.py
+            base_parameters: { CATALOG: "${var.catalog}", BATCH_ID: "{{job.run_id}}" }
         # refresh holiday files (current year + next year); history was loaded by job_setup
         - task_key: ingest_api
           notebook_task:
             notebook_path: ../src/ingest/ingest_holidays_api.py
             base_parameters: { CATALOG: "${var.catalog}", COUNTRY: VN }
         - task_key: bronze
-          depends_on: [{ task_key: ingest_api }]
+          depends_on: [{ task_key: ingest_api }, { task_key: sim_files }, { task_key: sim_postgres }, { task_key: ingest_kafka }]
           notebook_task:
             notebook_path: ../src/orchestrator/orch_master.py
             base_parameters:
