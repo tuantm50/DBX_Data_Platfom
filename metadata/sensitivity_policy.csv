@@ -1,0 +1,9 @@
+pattern,category,severity
+"(^|_)(email|mail)(_|$)",PII,high
+"(^|_)(phone|mobile|tel)(_|$)",PII,high
+"(^|_)address(_|$)",PII,medium
+"employee_name|full_name|contact_name|owner_name",PII,medium
+"national_id|cccd|tax_code|passport",PII,high
+"(^|_)(lat|lon|lng|latitude|longitude)(_|$)",PII,medium
+"(^|_)(salary|hire_date|bonus)(_|$)",Confidential,medium
+"diagnos|medical|health_",PHI,high

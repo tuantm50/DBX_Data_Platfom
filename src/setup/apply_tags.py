@@ -41,6 +41,17 @@ COMMENTS = [
     ("gld", "gld_d_outlet",   "lat",      "Vĩ độ điểm bán, dùng cho bản đồ"),
 ]
 
+# owner / steward on every classified table (the governance board counts a table only when both exist)
+for _s, _t, _tags in TABLE_TAGS:
+    _tags.setdefault("data_owner", "data_platform_team")
+    _tags.setdefault("data_steward", "tuantm50")
+
+# phone is only tagged if the column exists (governance_demo.py adds it untagged on purpose)
+def _has_col(schema, table, column):
+    return spark.sql(f"SHOW COLUMNS IN {catalog}.{schema}.{table}").where(f"col_name = '{column}'").count() > 0
+COLUMN_TAGS += [(s, t, "phone", {"pii": "true", "pii_type": "phone", "sensitivity": "high"})
+                for s, t in (("gld", "gld_d_employee"), ("sil", "sil_m_outlet")) if _has_col(s, t, "phone")]
+
 def tag_clause(tags):
     return ", ".join(f"'{k}' = '{v}'" for k, v in tags.items())
 

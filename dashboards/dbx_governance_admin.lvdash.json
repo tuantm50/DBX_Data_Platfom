@@ -1,0 +1,1401 @@
+{
+  "datasets": [
+    {
+      "name": "layer_score",
+      "displayName": "Layer score",
+      "queryLines": [
+        "SELECT * FROM workspace.etl.gov_layer_score ORDER BY CASE layer WHEN 'BRZ' THEN 1 WHEN 'SIL' THEN 2 ELSE 3 END"
+      ]
+    },
+    {
+      "name": "components",
+      "displayName": "Score components by layer",
+      "queryLines": [
+        "SELECT layer, component, score FROM (SELECT layer, stack(6, 'sensitive_tag_coverage', sensitive_tag_coverage, 'owner_steward', owner_steward, 'classified_tables', classified_tables, 'write_safety', write_safety, 'dq_pass', dq_pass, 'documentation', documentation) AS (component, score) FROM workspace.etl.gov_layer_score) WHERE score IS NOT NULL"
+      ]
+    },
+    {
+      "name": "totals",
+      "displayName": "Platform totals",
+      "queryLines": [
+        "SELECT (SELECT round(avg(overall_score),1) FROM workspace.etl.gov_layer_score) AS platform_score, (SELECT count(DISTINCT src_path) FROM workspace.etl.gov_source_summary) AS sources, (SELECT count(DISTINCT src_type) FROM workspace.etl.gov_source_summary) AS source_types, (SELECT sum(n_tables) FROM workspace.etl.gov_layer_score) AS tables, (SELECT sum(n_columns) FROM workspace.etl.gov_layer_score) AS columns, (SELECT sum(n_sensitive) FROM workspace.etl.gov_layer_score) AS sensitive, (SELECT sum(n_untagged_sensitive) FROM workspace.etl.gov_layer_score) AS untagged, (SELECT round(100.0*sum(CASE WHEN has_owner AND has_steward THEN 1 ELSE 0 END)/count(*),1) FROM workspace.etl.gov_table_detail) AS owner_steward_pct, (SELECT round(100.0*sum(CASE WHEN has_classification THEN 1 ELSE 0 END)/count(*),1) FROM workspace.etl.gov_table_detail) AS classified_pct, (SELECT count(*) FROM workspace.etl.gov_write_access) AS write_violations"
+      ]
+    },
+    {
+      "name": "untagged",
+      "displayName": "Sensitive but untagged columns",
+      "queryLines": [
+        "SELECT layer, schema_name, table_name, column_name, detected_category FROM workspace.etl.gov_column_detail WHERE status = 'UNTAGGED_SENSITIVE' ORDER BY layer, table_name, column_name"
+      ]
+    },
+    {
+      "name": "sens_by_cat",
+      "displayName": "Sensitive columns by category",
+      "queryLines": [
+        "SELECT layer, detected_category, CASE WHEN has_class_tag THEN 'Tagged' ELSE 'Untagged' END AS tag_state, count(*) AS n FROM workspace.etl.gov_column_detail WHERE detected_category IS NOT NULL GROUP BY ALL"
+      ]
+    },
+    {
+      "name": "tables",
+      "displayName": "Tables",
+      "queryLines": [
+        "SELECT layer, table_name, n_columns, n_sensitive, n_sensitive_tagged, table_owner, has_steward, has_classification FROM workspace.etl.gov_table_detail ORDER BY layer, table_name"
+      ]
+    },
+    {
+      "name": "write_access",
+      "displayName": "Direct write access",
+      "queryLines": [
+        "SELECT layer, object, grantee, privilege FROM workspace.etl.gov_write_access ORDER BY layer, object"
+      ]
+    },
+    {
+      "name": "sources",
+      "displayName": "Sources",
+      "queryLines": [
+        "SELECT src_type, src_path, job_name, tgt_table FROM workspace.etl.gov_source_summary ORDER BY src_type, src_path"
+      ]
+    },
+    {
+      "name": "card_brz",
+      "displayName": "BRZ score",
+      "queryLines": [
+        "SELECT overall_score, rag, weakest_component, n_tables, n_columns, n_sensitive, n_untagged_sensitive FROM workspace.etl.gov_layer_score WHERE layer = 'BRZ'"
+      ]
+    },
+    {
+      "name": "card_sil",
+      "displayName": "SIL score",
+      "queryLines": [
+        "SELECT overall_score, rag, weakest_component, n_tables, n_columns, n_sensitive, n_untagged_sensitive FROM workspace.etl.gov_layer_score WHERE layer = 'SIL'"
+      ]
+    },
+    {
+      "name": "card_gld",
+      "displayName": "GLD score",
+      "queryLines": [
+        "SELECT overall_score, rag, weakest_component, n_tables, n_columns, n_sensitive, n_untagged_sensitive FROM workspace.etl.gov_layer_score WHERE layer = 'GLD'"
+      ]
+    }
+  ],
+  "pages": [
+    {
+      "name": "overview",
+      "displayName": "Overview",
+      "pageType": "PAGE_TYPE_CANVAS",
+      "layout": [
+        {
+          "widget": {
+            "name": "ov_title",
+            "multilineTextboxSpec": {
+              "lines": [
+                "# DBX Data Governance Control Tower"
+              ]
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 0,
+            "width": 12,
+            "height": 1
+          }
+        },
+        {
+          "widget": {
+            "name": "ov_sub",
+            "multilineTextboxSpec": {
+              "lines": [
+                "Layer scorecards (BRZ → SIL → GLD). Score = weighted: sensitive-tag coverage 30, owner+steward 20, classified tables 15, write safety 15, DQ 10, documentation 10. Weakest component = the layer's weak point."
+              ]
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 1,
+            "width": 12,
+            "height": 1
+          }
+        },
+        {
+          "widget": {
+            "name": "score_brz",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "card_brz",
+                  "fields": [
+                    {
+                      "name": "overall_score",
+                      "expression": "`overall_score`"
+                    }
+                  ],
+                  "disaggregated": true
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "widgetType": "counter",
+              "encodings": {
+                "value": {
+                  "fieldName": "overall_score",
+                  "displayName": "BRZ overall score (0-100)",
+                  "format": {
+                    "type": "number"
+                  }
+                }
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "BRZ overall score (0-100)"
+              }
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 2,
+            "width": 2,
+            "height": 3
+          }
+        },
+        {
+          "widget": {
+            "name": "weak_brz",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "card_brz",
+                  "fields": [
+                    {
+                      "name": "rag",
+                      "expression": "`rag`"
+                    },
+                    {
+                      "name": "weakest_component",
+                      "expression": "`weakest_component`"
+                    },
+                    {
+                      "name": "n_untagged_sensitive",
+                      "expression": "`n_untagged_sensitive`"
+                    }
+                  ],
+                  "disaggregated": true
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "widgetType": "table",
+              "encodings": {
+                "columns": [
+                  {
+                    "fieldName": "rag",
+                    "displayName": "RAG"
+                  },
+                  {
+                    "fieldName": "weakest_component",
+                    "displayName": "Weak point"
+                  },
+                  {
+                    "fieldName": "n_untagged_sensitive",
+                    "displayName": "Untagged sensitive"
+                  }
+                ]
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "BRZ status"
+              }
+            }
+          },
+          "position": {
+            "x": 2,
+            "y": 2,
+            "width": 2,
+            "height": 3
+          }
+        },
+        {
+          "widget": {
+            "name": "score_sil",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "card_sil",
+                  "fields": [
+                    {
+                      "name": "overall_score",
+                      "expression": "`overall_score`"
+                    }
+                  ],
+                  "disaggregated": true
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "widgetType": "counter",
+              "encodings": {
+                "value": {
+                  "fieldName": "overall_score",
+                  "displayName": "SIL overall score (0-100)",
+                  "format": {
+                    "type": "number"
+                  }
+                }
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "SIL overall score (0-100)"
+              }
+            }
+          },
+          "position": {
+            "x": 4,
+            "y": 2,
+            "width": 2,
+            "height": 3
+          }
+        },
+        {
+          "widget": {
+            "name": "weak_sil",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "card_sil",
+                  "fields": [
+                    {
+                      "name": "rag",
+                      "expression": "`rag`"
+                    },
+                    {
+                      "name": "weakest_component",
+                      "expression": "`weakest_component`"
+                    },
+                    {
+                      "name": "n_untagged_sensitive",
+                      "expression": "`n_untagged_sensitive`"
+                    }
+                  ],
+                  "disaggregated": true
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "widgetType": "table",
+              "encodings": {
+                "columns": [
+                  {
+                    "fieldName": "rag",
+                    "displayName": "RAG"
+                  },
+                  {
+                    "fieldName": "weakest_component",
+                    "displayName": "Weak point"
+                  },
+                  {
+                    "fieldName": "n_untagged_sensitive",
+                    "displayName": "Untagged sensitive"
+                  }
+                ]
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "SIL status"
+              }
+            }
+          },
+          "position": {
+            "x": 6,
+            "y": 2,
+            "width": 2,
+            "height": 3
+          }
+        },
+        {
+          "widget": {
+            "name": "score_gld",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "card_gld",
+                  "fields": [
+                    {
+                      "name": "overall_score",
+                      "expression": "`overall_score`"
+                    }
+                  ],
+                  "disaggregated": true
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "widgetType": "counter",
+              "encodings": {
+                "value": {
+                  "fieldName": "overall_score",
+                  "displayName": "GLD overall score (0-100)",
+                  "format": {
+                    "type": "number"
+                  }
+                }
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "GLD overall score (0-100)"
+              }
+            }
+          },
+          "position": {
+            "x": 8,
+            "y": 2,
+            "width": 2,
+            "height": 3
+          }
+        },
+        {
+          "widget": {
+            "name": "weak_gld",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "card_gld",
+                  "fields": [
+                    {
+                      "name": "rag",
+                      "expression": "`rag`"
+                    },
+                    {
+                      "name": "weakest_component",
+                      "expression": "`weakest_component`"
+                    },
+                    {
+                      "name": "n_untagged_sensitive",
+                      "expression": "`n_untagged_sensitive`"
+                    }
+                  ],
+                  "disaggregated": true
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "widgetType": "table",
+              "encodings": {
+                "columns": [
+                  {
+                    "fieldName": "rag",
+                    "displayName": "RAG"
+                  },
+                  {
+                    "fieldName": "weakest_component",
+                    "displayName": "Weak point"
+                  },
+                  {
+                    "fieldName": "n_untagged_sensitive",
+                    "displayName": "Untagged sensitive"
+                  }
+                ]
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "GLD status"
+              }
+            }
+          },
+          "position": {
+            "x": 10,
+            "y": 2,
+            "width": 2,
+            "height": 3
+          }
+        },
+        {
+          "widget": {
+            "name": "kpi_sources",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "totals",
+                  "fields": [
+                    {
+                      "name": "sources",
+                      "expression": "`sources`"
+                    }
+                  ],
+                  "disaggregated": true
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "widgetType": "counter",
+              "encodings": {
+                "value": {
+                  "fieldName": "sources",
+                  "displayName": "Sources",
+                  "format": {
+                    "type": "number"
+                  }
+                }
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Sources"
+              }
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 5,
+            "width": 2,
+            "height": 2
+          }
+        },
+        {
+          "widget": {
+            "name": "kpi_tables",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "totals",
+                  "fields": [
+                    {
+                      "name": "tables",
+                      "expression": "`tables`"
+                    }
+                  ],
+                  "disaggregated": true
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "widgetType": "counter",
+              "encodings": {
+                "value": {
+                  "fieldName": "tables",
+                  "displayName": "Tables",
+                  "format": {
+                    "type": "number"
+                  }
+                }
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Tables"
+              }
+            }
+          },
+          "position": {
+            "x": 2,
+            "y": 5,
+            "width": 2,
+            "height": 2
+          }
+        },
+        {
+          "widget": {
+            "name": "kpi_columns",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "totals",
+                  "fields": [
+                    {
+                      "name": "columns",
+                      "expression": "`columns`"
+                    }
+                  ],
+                  "disaggregated": true
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "widgetType": "counter",
+              "encodings": {
+                "value": {
+                  "fieldName": "columns",
+                  "displayName": "Columns",
+                  "format": {
+                    "type": "number"
+                  }
+                }
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Columns"
+              }
+            }
+          },
+          "position": {
+            "x": 4,
+            "y": 5,
+            "width": 2,
+            "height": 2
+          }
+        },
+        {
+          "widget": {
+            "name": "kpi_sensitive",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "totals",
+                  "fields": [
+                    {
+                      "name": "sensitive",
+                      "expression": "`sensitive`"
+                    }
+                  ],
+                  "disaggregated": true
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "widgetType": "counter",
+              "encodings": {
+                "value": {
+                  "fieldName": "sensitive",
+                  "displayName": "Sensitive columns",
+                  "format": {
+                    "type": "number"
+                  }
+                }
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Sensitive columns"
+              }
+            }
+          },
+          "position": {
+            "x": 6,
+            "y": 5,
+            "width": 2,
+            "height": 2
+          }
+        },
+        {
+          "widget": {
+            "name": "kpi_untagged",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "totals",
+                  "fields": [
+                    {
+                      "name": "untagged",
+                      "expression": "`untagged`"
+                    }
+                  ],
+                  "disaggregated": true
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "widgetType": "counter",
+              "encodings": {
+                "value": {
+                  "fieldName": "untagged",
+                  "displayName": "Sensitive, NOT tagged",
+                  "format": {
+                    "type": "number"
+                  }
+                }
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Sensitive, NOT tagged"
+              }
+            }
+          },
+          "position": {
+            "x": 8,
+            "y": 5,
+            "width": 2,
+            "height": 2
+          }
+        },
+        {
+          "widget": {
+            "name": "kpi_platform",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "totals",
+                  "fields": [
+                    {
+                      "name": "platform_score",
+                      "expression": "`platform_score`"
+                    }
+                  ],
+                  "disaggregated": true
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "widgetType": "counter",
+              "encodings": {
+                "value": {
+                  "fieldName": "platform_score",
+                  "displayName": "Platform score",
+                  "format": {
+                    "type": "number"
+                  }
+                }
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Platform score"
+              }
+            }
+          },
+          "position": {
+            "x": 10,
+            "y": 5,
+            "width": 2,
+            "height": 2
+          }
+        },
+        {
+          "widget": {
+            "name": "kpi_owner",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "totals",
+                  "fields": [
+                    {
+                      "name": "owner_steward_pct",
+                      "expression": "`owner_steward_pct`"
+                    }
+                  ],
+                  "disaggregated": true
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "widgetType": "counter",
+              "encodings": {
+                "value": {
+                  "fieldName": "owner_steward_pct",
+                  "displayName": "Tables with owner + steward (%)",
+                  "format": {
+                    "type": "number"
+                  }
+                }
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Tables with owner + steward (%)"
+              }
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 7,
+            "width": 4,
+            "height": 2
+          }
+        },
+        {
+          "widget": {
+            "name": "kpi_class",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "totals",
+                  "fields": [
+                    {
+                      "name": "classified_pct",
+                      "expression": "`classified_pct`"
+                    }
+                  ],
+                  "disaggregated": true
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "widgetType": "counter",
+              "encodings": {
+                "value": {
+                  "fieldName": "classified_pct",
+                  "displayName": "Tables classified (%)",
+                  "format": {
+                    "type": "number"
+                  }
+                }
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Tables classified (%)"
+              }
+            }
+          },
+          "position": {
+            "x": 4,
+            "y": 7,
+            "width": 4,
+            "height": 2
+          }
+        },
+        {
+          "widget": {
+            "name": "kpi_write",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "totals",
+                  "fields": [
+                    {
+                      "name": "write_violations",
+                      "expression": "`write_violations`"
+                    }
+                  ],
+                  "disaggregated": true
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "widgetType": "counter",
+              "encodings": {
+                "value": {
+                  "fieldName": "write_violations",
+                  "displayName": "Direct-write grants on prod",
+                  "format": {
+                    "type": "number"
+                  }
+                }
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Direct-write grants on prod"
+              }
+            }
+          },
+          "position": {
+            "x": 8,
+            "y": 7,
+            "width": 4,
+            "height": 2
+          }
+        },
+        {
+          "widget": {
+            "name": "components_bar",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "components",
+                  "fields": [
+                    {
+                      "name": "component",
+                      "expression": "`component`"
+                    },
+                    {
+                      "name": "layer",
+                      "expression": "`layer`"
+                    },
+                    {
+                      "name": "y",
+                      "expression": "AVG(`score`)"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "version": 3,
+              "widgetType": "bar",
+              "mark": {
+                "layout": "group"
+              },
+              "encodings": {
+                "x": {
+                  "fieldName": "component",
+                  "scale": {
+                    "type": "categorical"
+                  }
+                },
+                "y": {
+                  "fieldName": "y",
+                  "scale": {
+                    "type": "quantitative"
+                  }
+                },
+                "color": {
+                  "fieldName": "layer",
+                  "scale": {
+                    "type": "categorical"
+                  }
+                }
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Score by component and layer (lowest bar = weak point)"
+              }
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 9,
+            "width": 12,
+            "height": 6
+          }
+        }
+      ]
+    },
+    {
+      "name": "sensitive",
+      "displayName": "Sensitive data",
+      "pageType": "PAGE_TYPE_CANVAS",
+      "layout": [
+        {
+          "widget": {
+            "name": "s_title",
+            "multilineTextboxSpec": {
+              "lines": [
+                "## Sensitive data (PII / PHI / Confidential)"
+              ]
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 0,
+            "width": 12,
+            "height": 1
+          }
+        },
+        {
+          "widget": {
+            "name": "sens_cat",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "sens_by_cat",
+                  "fields": [
+                    {
+                      "name": "detected_category",
+                      "expression": "`detected_category`"
+                    },
+                    {
+                      "name": "tag_state",
+                      "expression": "`tag_state`"
+                    },
+                    {
+                      "name": "y",
+                      "expression": "SUM(`n`)"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "version": 3,
+              "widgetType": "bar",
+              "mark": {
+                "layout": "stack"
+              },
+              "encodings": {
+                "x": {
+                  "fieldName": "detected_category",
+                  "scale": {
+                    "type": "categorical"
+                  }
+                },
+                "y": {
+                  "fieldName": "y",
+                  "scale": {
+                    "type": "quantitative"
+                  }
+                },
+                "color": {
+                  "fieldName": "tag_state",
+                  "scale": {
+                    "type": "categorical"
+                  }
+                }
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Sensitive columns by category: tagged vs untagged"
+              }
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 1,
+            "width": 6,
+            "height": 6
+          }
+        },
+        {
+          "widget": {
+            "name": "sens_layer",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "sens_by_cat",
+                  "fields": [
+                    {
+                      "name": "layer",
+                      "expression": "`layer`"
+                    },
+                    {
+                      "name": "tag_state",
+                      "expression": "`tag_state`"
+                    },
+                    {
+                      "name": "y",
+                      "expression": "SUM(`n`)"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "version": 3,
+              "widgetType": "bar",
+              "mark": {
+                "layout": "stack"
+              },
+              "encodings": {
+                "x": {
+                  "fieldName": "layer",
+                  "scale": {
+                    "type": "categorical"
+                  }
+                },
+                "y": {
+                  "fieldName": "y",
+                  "scale": {
+                    "type": "quantitative"
+                  }
+                },
+                "color": {
+                  "fieldName": "tag_state",
+                  "scale": {
+                    "type": "categorical"
+                  }
+                }
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Sensitive columns by layer: tagged vs untagged"
+              }
+            }
+          },
+          "position": {
+            "x": 6,
+            "y": 1,
+            "width": 6,
+            "height": 6
+          }
+        },
+        {
+          "widget": {
+            "name": "untagged_tbl",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "untagged",
+                  "fields": [
+                    {
+                      "name": "layer",
+                      "expression": "`layer`"
+                    },
+                    {
+                      "name": "table_name",
+                      "expression": "`table_name`"
+                    },
+                    {
+                      "name": "column_name",
+                      "expression": "`column_name`"
+                    },
+                    {
+                      "name": "detected_category",
+                      "expression": "`detected_category`"
+                    }
+                  ],
+                  "disaggregated": true
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "widgetType": "table",
+              "encodings": {
+                "columns": [
+                  {
+                    "fieldName": "layer",
+                    "displayName": "Layer"
+                  },
+                  {
+                    "fieldName": "table_name",
+                    "displayName": "Table"
+                  },
+                  {
+                    "fieldName": "column_name",
+                    "displayName": "Column"
+                  },
+                  {
+                    "fieldName": "detected_category",
+                    "displayName": "Detected as"
+                  }
+                ]
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Sensitive but NOT tagged (fix these first)"
+              }
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 7,
+            "width": 12,
+            "height": 8
+          }
+        }
+      ]
+    },
+    {
+      "name": "tables",
+      "displayName": "Tables & owners",
+      "pageType": "PAGE_TYPE_CANVAS",
+      "layout": [
+        {
+          "widget": {
+            "name": "t_title",
+            "multilineTextboxSpec": {
+              "lines": [
+                "## Tables, columns and ownership"
+              ]
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 0,
+            "width": 12,
+            "height": 1
+          }
+        },
+        {
+          "widget": {
+            "name": "tables_tbl",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "tables",
+                  "fields": [
+                    {
+                      "name": "layer",
+                      "expression": "`layer`"
+                    },
+                    {
+                      "name": "table_name",
+                      "expression": "`table_name`"
+                    },
+                    {
+                      "name": "n_columns",
+                      "expression": "`n_columns`"
+                    },
+                    {
+                      "name": "n_sensitive",
+                      "expression": "`n_sensitive`"
+                    },
+                    {
+                      "name": "n_sensitive_tagged",
+                      "expression": "`n_sensitive_tagged`"
+                    },
+                    {
+                      "name": "table_owner",
+                      "expression": "`table_owner`"
+                    },
+                    {
+                      "name": "has_steward",
+                      "expression": "`has_steward`"
+                    },
+                    {
+                      "name": "has_classification",
+                      "expression": "`has_classification`"
+                    }
+                  ],
+                  "disaggregated": true
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "widgetType": "table",
+              "encodings": {
+                "columns": [
+                  {
+                    "fieldName": "layer",
+                    "displayName": "Layer"
+                  },
+                  {
+                    "fieldName": "table_name",
+                    "displayName": "Table"
+                  },
+                  {
+                    "fieldName": "n_columns",
+                    "displayName": "Columns"
+                  },
+                  {
+                    "fieldName": "n_sensitive",
+                    "displayName": "Sensitive"
+                  },
+                  {
+                    "fieldName": "n_sensitive_tagged",
+                    "displayName": "Sensitive tagged"
+                  },
+                  {
+                    "fieldName": "table_owner",
+                    "displayName": "Owner"
+                  },
+                  {
+                    "fieldName": "has_steward",
+                    "displayName": "Steward"
+                  },
+                  {
+                    "fieldName": "has_classification",
+                    "displayName": "Classified"
+                  }
+                ]
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "All tables"
+              }
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 1,
+            "width": 12,
+            "height": 10
+          }
+        }
+      ]
+    },
+    {
+      "name": "access",
+      "displayName": "Access & sources",
+      "pageType": "PAGE_TYPE_CANVAS",
+      "layout": [
+        {
+          "widget": {
+            "name": "a_title",
+            "multilineTextboxSpec": {
+              "lines": [
+                "## Access and sources"
+              ]
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 0,
+            "width": 12,
+            "height": 1
+          }
+        },
+        {
+          "widget": {
+            "name": "write_tbl",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "write_access",
+                  "fields": [
+                    {
+                      "name": "layer",
+                      "expression": "`layer`"
+                    },
+                    {
+                      "name": "object",
+                      "expression": "`object`"
+                    },
+                    {
+                      "name": "grantee",
+                      "expression": "`grantee`"
+                    },
+                    {
+                      "name": "privilege",
+                      "expression": "`privilege`"
+                    }
+                  ],
+                  "disaggregated": true
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "widgetType": "table",
+              "encodings": {
+                "columns": [
+                  {
+                    "fieldName": "layer",
+                    "displayName": "Layer"
+                  },
+                  {
+                    "fieldName": "object",
+                    "displayName": "Object"
+                  },
+                  {
+                    "fieldName": "grantee",
+                    "displayName": "Grantee"
+                  },
+                  {
+                    "fieldName": "privilege",
+                    "displayName": "Privilege"
+                  }
+                ]
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Principals with direct write on prod (allowlist excluded)"
+              }
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 1,
+            "width": 12,
+            "height": 5
+          }
+        },
+        {
+          "widget": {
+            "name": "src_tbl",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "sources",
+                  "fields": [
+                    {
+                      "name": "src_type",
+                      "expression": "`src_type`"
+                    },
+                    {
+                      "name": "src_path",
+                      "expression": "`src_path`"
+                    },
+                    {
+                      "name": "job_name",
+                      "expression": "`job_name`"
+                    },
+                    {
+                      "name": "tgt_table",
+                      "expression": "`tgt_table`"
+                    }
+                  ],
+                  "disaggregated": true
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "widgetType": "table",
+              "encodings": {
+                "columns": [
+                  {
+                    "fieldName": "src_type",
+                    "displayName": "Type"
+                  },
+                  {
+                    "fieldName": "src_path",
+                    "displayName": "Source object"
+                  },
+                  {
+                    "fieldName": "job_name",
+                    "displayName": "Bronze job"
+                  },
+                  {
+                    "fieldName": "tgt_table",
+                    "displayName": "Target table"
+                  }
+                ]
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Source systems feeding bronze"
+              }
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 6,
+            "width": 12,
+            "height": 8
+          }
+        }
+      ]
+    }
+  ],
+  "uiSettings": {
+    "theme": {
+      "canvasBackgroundColor": {
+        "light": "#F3F6FB",
+        "dark": "#F3F6FB"
+      },
+      "widgetBackgroundColor": {
+        "light": "#FFFFFF",
+        "dark": "#FFFFFF"
+      },
+      "fontColor": {
+        "light": "#1B2B4B",
+        "dark": "#1B2B4B"
+      },
+      "selectionColor": {
+        "light": "#1F5BB5",
+        "dark": "#1F5BB5"
+      },
+      "visualizationColors": [
+        "#1F5BB5",
+        "#F5A623",
+        "#2E9E6B",
+        "#D9534F",
+        "#7A5CC2",
+        "#5BC0DE"
+      ],
+      "widgetHeaderAlignment": "LEFT"
+    }
+  }
+}

@@ -73,6 +73,28 @@ resources:
           notebook_task:
             notebook_path: ../src/quality/tag_report.py
             base_parameters: { CATALOG: "${var.catalog}" }
+        - task_key: governance_report
+          depends_on:
+            - task_key: tag_report
+          notebook_task:
+            notebook_path: ../src/quality/governance_report.py
+            base_parameters: { CATALOG: "${var.catalog}" }
+
+    # Manual demo: ACTION=BREAK leaves sensitive columns untagged, ACTION=FIX restores
+    job_governance_demo:
+      name: dp_governance_demo
+      max_concurrent_runs: 1
+      parameters:
+        - { name: ACTION, default: BREAK }
+        - { name: DEMO_PRINCIPAL, default: "" }
+      tasks:
+        - task_key: demo
+          notebook_task:
+            notebook_path: ../src/setup/governance_demo.py
+            base_parameters:
+              CATALOG: "${var.catalog}"
+              ACTION: "{{job.parameters.ACTION}}"
+              DEMO_PRINCIPAL: "{{job.parameters.DEMO_PRINCIPAL}}"
 
     # Daily medallion run: bronze -> silver -> gold, each layer driven by etl_job metadata
     job_daily_etl:
