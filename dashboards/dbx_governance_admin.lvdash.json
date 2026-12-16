@@ -140,7 +140,7 @@
               "encodings": {
                 "value": {
                   "fieldName": "overall_score",
-                  "displayName": "BRZ overall score (0-100)",
+                  "displayName": "🟫 BRZ overall score (0-100)",
                   "format": {
                     "type": "number"
                   }
@@ -148,7 +148,7 @@
               },
               "frame": {
                 "showTitle": true,
-                "title": "BRZ overall score (0-100)"
+                "title": "🟫 BRZ overall score (0-100)"
               }
             }
           },
@@ -206,7 +206,7 @@
               },
               "frame": {
                 "showTitle": true,
-                "title": "BRZ status"
+                "title": "🟫 BRZ status"
               }
             }
           },
@@ -241,7 +241,7 @@
               "encodings": {
                 "value": {
                   "fieldName": "overall_score",
-                  "displayName": "SIL overall score (0-100)",
+                  "displayName": "⬜ SIL overall score (0-100)",
                   "format": {
                     "type": "number"
                   }
@@ -249,7 +249,7 @@
               },
               "frame": {
                 "showTitle": true,
-                "title": "SIL overall score (0-100)"
+                "title": "⬜ SIL overall score (0-100)"
               }
             }
           },
@@ -307,7 +307,7 @@
               },
               "frame": {
                 "showTitle": true,
-                "title": "SIL status"
+                "title": "⬜ SIL status"
               }
             }
           },
@@ -342,7 +342,7 @@
               "encodings": {
                 "value": {
                   "fieldName": "overall_score",
-                  "displayName": "GLD overall score (0-100)",
+                  "displayName": "🟨 GLD overall score (0-100)",
                   "format": {
                     "type": "number"
                   }
@@ -350,7 +350,7 @@
               },
               "frame": {
                 "showTitle": true,
-                "title": "GLD overall score (0-100)"
+                "title": "🟨 GLD overall score (0-100)"
               }
             }
           },
@@ -408,7 +408,7 @@
               },
               "frame": {
                 "showTitle": true,
-                "title": "GLD status"
+                "title": "🟨 GLD status"
               }
             }
           },
@@ -854,7 +854,21 @@
                 "color": {
                   "fieldName": "layer",
                   "scale": {
-                    "type": "categorical"
+                    "type": "categorical",
+                    "mappings": [
+                      {
+                        "value": "BRZ",
+                        "color": "#B87333"
+                      },
+                      {
+                        "value": "SIL",
+                        "color": "#9AA5B1"
+                      },
+                      {
+                        "value": "GLD",
+                        "color": "#E6B422"
+                      }
+                    ]
                   }
                 }
               },
@@ -942,7 +956,17 @@
                 "color": {
                   "fieldName": "tag_state",
                   "scale": {
-                    "type": "categorical"
+                    "type": "categorical",
+                    "mappings": [
+                      {
+                        "value": "Tagged",
+                        "color": "#2E9E6B"
+                      },
+                      {
+                        "value": "Untagged",
+                        "color": "#D9534F"
+                      }
+                    ]
                   }
                 }
               },
@@ -1007,7 +1031,17 @@
                 "color": {
                   "fieldName": "tag_state",
                   "scale": {
-                    "type": "categorical"
+                    "type": "categorical",
+                    "mappings": [
+                      {
+                        "value": "Tagged",
+                        "color": "#2E9E6B"
+                      },
+                      {
+                        "value": "Untagged",
+                        "color": "#D9534F"
+                      }
+                    ]
                   }
                 }
               },

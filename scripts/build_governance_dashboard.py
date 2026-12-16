@@ -52,13 +52,16 @@ def table(name, dataset, cols, title, p):
     return {"widget": {"name": name, "queries": q(dataset, [(c, f"`{c}`") for c, _ in cols]),
                        "spec": {"version": 2, "widgetType": "table", "encodings": {"columns": [{"fieldName": c, "displayName": d} for c, d in cols]},
                                 "frame": {"showTitle": True, "title": title}}}, "position": p}
-def bar(name, dataset, x, yexpr, color, title, p, layout="group"):
+LAYER_COLOR = {"BRZ": "#B87333", "SIL": "#9AA5B1", "GLD": "#E6B422"}   # bronze, silver, gold
+LAYER_ICON = {"BRZ": "🟫", "SIL": "⬜", "GLD": "🟨"}
+TAG_COLOR = {"Tagged": "#2E9E6B", "Untagged": "#D9534F"}
+def bar(name, dataset, x, yexpr, color, title, p, layout="group", cmap=None):
     fields = [(x, f"`{x}`"), (color, f"`{color}`"), ("y", yexpr)]
     return {"widget": {"name": name, "queries": q(dataset, fields, disaggregated=False),
                        "spec": {"version": 3, "widgetType": "bar", "mark": {"layout": layout},
                                 "encodings": {"x": {"fieldName": x, "scale": {"type": "categorical"}},
                                               "y": {"fieldName": "y", "scale": {"type": "quantitative"}},
-                                              "color": {"fieldName": color, "scale": {"type": "categorical"}}},
+                                              "color": {"fieldName": color, "scale": {"type": "categorical", **({"mappings": [{"value": k, "color": v} for k, v in cmap.items()]} if cmap else {})}}},
                                 "frame": {"showTitle": True, "title": title}}}, "position": p}
 
 def page(name, display, layout): return {"name": name, "displayName": display, "pageType": "PAGE_TYPE_CANVAS", "layout": layout}
@@ -66,8 +69,8 @@ def page(name, display, layout): return {"name": name, "displayName": display, "
 ov = [text("ov_title", "# DBX Data Governance Control Tower", pos(0, 0, 12, 1)),
       text("ov_sub", "Layer scorecards (BRZ → SIL → GLD). Score = weighted: sensitive-tag coverage 30, owner+steward 20, classified tables 15, write safety 15, DQ 10, documentation 10. Weakest component = the layer's weak point.", pos(0, 1, 12, 1))]
 for i, L in enumerate(("brz", "sil", "gld")):
-    ov.append(counter(f"score_{L}", f"card_{L}", "overall_score", f"{L.upper()} overall score (0-100)", pos(i * 4, 2, 2, 3), "number"))
-    ov.append(table(f"weak_{L}", f"card_{L}", [("rag", "RAG"), ("weakest_component", "Weak point"), ("n_untagged_sensitive", "Untagged sensitive")], f"{L.upper()} status", pos(i * 4 + 2, 2, 2, 3)))
+    ov.append(counter(f"score_{L}", f"card_{L}", "overall_score", f"{LAYER_ICON[L.upper()]} {L.upper()} overall score (0-100)", pos(i * 4, 2, 2, 3), "number"))
+    ov.append(table(f"weak_{L}", f"card_{L}", [("rag", "RAG"), ("weakest_component", "Weak point"), ("n_untagged_sensitive", "Untagged sensitive")], f"{LAYER_ICON[L.upper()]} {L.upper()} status", pos(i * 4 + 2, 2, 2, 3)))
 kp = [("sources", "Sources"), ("tables", "Tables"), ("columns", "Columns"), ("sensitive", "Sensitive columns"), ("untagged", "Sensitive, NOT tagged")]
 for i, (f, t) in enumerate(kp):
     ov.append(counter(f"kpi_{f}", "totals", f, t, pos(i * 2 if i < 5 else 0, 5, 2, 2)))
@@ -75,11 +78,11 @@ ov.append(counter("kpi_platform", "totals", "platform_score", "Platform score", 
 ov.append(counter("kpi_owner", "totals", "owner_steward_pct", "Tables with owner + steward (%)", pos(0, 7, 4, 2)))
 ov.append(counter("kpi_class", "totals", "classified_pct", "Tables classified (%)", pos(4, 7, 4, 2)))
 ov.append(counter("kpi_write", "totals", "write_violations", "Direct-write grants on prod", pos(8, 7, 4, 2)))
-ov.append(bar("components_bar", "components", "component", "AVG(`score`)", "layer", "Score by component and layer (lowest bar = weak point)", pos(0, 9, 12, 6)))
+ov.append(bar("components_bar", "components", "component", "AVG(`score`)", "layer", "Score by component and layer (lowest bar = weak point)", pos(0, 9, 12, 6), cmap=LAYER_COLOR))
 
 sens = [text("s_title", "## Sensitive data (PII / PHI / Confidential)", pos(0, 0, 12, 1)),
-        bar("sens_cat", "sens_by_cat", "detected_category", "SUM(`n`)", "tag_state", "Sensitive columns by category: tagged vs untagged", pos(0, 1, 6, 6), "stack"),
-        bar("sens_layer", "sens_by_cat", "layer", "SUM(`n`)", "tag_state", "Sensitive columns by layer: tagged vs untagged", pos(6, 1, 6, 6), "stack"),
+        bar("sens_cat", "sens_by_cat", "detected_category", "SUM(`n`)", "tag_state", "Sensitive columns by category: tagged vs untagged", pos(0, 1, 6, 6), "stack", cmap=TAG_COLOR),
+        bar("sens_layer", "sens_by_cat", "layer", "SUM(`n`)", "tag_state", "Sensitive columns by layer: tagged vs untagged", pos(6, 1, 6, 6), "stack", cmap=TAG_COLOR),
         table("untagged_tbl", "untagged", [("layer", "Layer"), ("table_name", "Table"), ("column_name", "Column"), ("detected_category", "Detected as")],
               "Sensitive but NOT tagged (fix these first)", pos(0, 7, 12, 8))]
 tb = [text("t_title", "## Tables, columns and ownership", pos(0, 0, 12, 1)),
