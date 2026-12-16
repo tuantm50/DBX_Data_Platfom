@@ -60,6 +60,20 @@ resources:
             notebook_path: ../src/ingest/ingest_kafka.py
             base_parameters: { CATALOG: "${var.catalog}", BATCH_ID: "{{job.run_id}}" }
 
+    # Daily tag report: every tag in the catalog + sensitive-data coverage, saved to etl.tag_* tables
+    job_tag_report:
+      name: dp_tag_report
+      max_concurrent_runs: 1
+      schedule:
+        quartz_cron_expression: "0 0 7 * * ?"
+        timezone_id: Asia/Saigon
+        pause_status: UNPAUSED
+      tasks:
+        - task_key: tag_report
+          notebook_task:
+            notebook_path: ../src/quality/tag_report.py
+            base_parameters: { CATALOG: "${var.catalog}" }
+
     # Daily medallion run: bronze -> silver -> gold, each layer driven by etl_job metadata
     job_daily_etl:
       name: dp_daily_etl
