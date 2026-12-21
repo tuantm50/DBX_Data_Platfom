@@ -1,0 +1,58 @@
+"""Read-only access to the audit tables (etl.audit_*) through the SQL warehouse. Never touches customer data."""
+import os
+
+import pandas as pd
+import streamlit as st
+from databricks import sql
+from databricks.sdk.core import Config
+
+CATALOG = os.getenv("AUDIT_CATALOG", "workspace")
+SCHEMA = os.getenv("AUDIT_SCHEMA", "etl")
+LAYER_COLOR = {"BRZ": "#B87333", "SIL": "#9AA5B1", "GLD": "#E6B422", "ALL": "#1F5BB5"}
+
+
+@st.cache_resource
+def _conn():
+    cfg = Config()   # app service principal in Databricks Apps; profile/env when running locally
+    return sql.connect(server_hostname=cfg.host, http_path=f"/sql/1.0/warehouses/{os.getenv('DATABRICKS_WAREHOUSE_ID')}",
+                       credentials_provider=lambda: cfg.authenticate)
+
+
+@st.cache_data(ttl=300, show_spinner=False)
+def query(statement: str) -> pd.DataFrame:
+    with _conn().cursor() as cur:
+        cur.execute(statement)
+        return cur.fetchall_arrow().to_pandas()
+
+
+def t(name: str) -> str:
+    return f"{CATALOG}.{SCHEMA}.{name}"
+
+
+def runs() -> pd.DataFrame:
+    """All audit runs, newest first."""
+    return query(f"SELECT run_id, run_ts, overall_score, n_checks, n_not_available, n_findings FROM {t('audit_run')} ORDER BY run_ts DESC")
+
+
+def latest_run_id():
+    r = runs()
+    return None if r.empty else r.iloc[0]["run_id"]
+
+
+def header(title: str):
+    st.set_page_config(page_title=f"Data Audit - {title}", layout="wide")
+    st.title(title)
+    try:
+        r = runs()
+    except Exception as e:
+        st.error(f"Cannot read audit tables ({type(e).__name__}). Run job dp_audit first and grant the app access to {CATALOG}.{SCHEMA}.")
+        st.stop()
+    if r.empty:
+        st.warning("No audit run yet. Run the dp_audit job.")
+        st.stop()
+    st.caption(f"Last audit run: {r.iloc[0]['run_ts']}  |  run {r.iloc[0]['run_id']}  |  metadata only, no customer data is read")
+    return r.iloc[0]["run_id"], (r.iloc[1]["run_id"] if len(r) > 1 else None)
+
+
+def score_color(s):
+    return "#9AA5B1" if s is None or pd.isna(s) else "#2E9E6B" if s >= 4 else "#F5A623" if s >= 2.5 else "#D9534F"

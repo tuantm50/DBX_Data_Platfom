@@ -80,6 +80,20 @@ resources:
             notebook_path: ../src/quality/governance_report.py
             base_parameters: { CATALOG: "${var.catalog}" }
 
+    # Data audit run (phase 1): runs every check in metadata/audit_checklist.csv, writes etl.audit_* for the audit app
+    job_audit:
+      name: dp_audit
+      max_concurrent_runs: 1
+      schedule:
+        quartz_cron_expression: "0 30 7 * * ?"
+        timezone_id: Asia/Saigon
+        pause_status: UNPAUSED
+      tasks:
+        - task_key: audit
+          notebook_task:
+            notebook_path: ../src/audit/run_audit.py
+            base_parameters: { CATALOG: "${var.catalog}" }
+
     # Manual demo: ACTION=BREAK leaves sensitive columns untagged, ACTION=FIX restores
     job_governance_demo:
       name: dp_governance_demo

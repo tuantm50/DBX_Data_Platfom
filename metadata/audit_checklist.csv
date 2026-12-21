@@ -1,0 +1,18 @@
+check_id,group_code,output,title,kind,target,weight,severity,enabled
+DG01,GOV,Governance,Tables with owner AND steward (%),pct,100,3,HIGH,1
+DG02,GOV,Governance,Tables classified (data_classification tag) (%),pct,100,2,MEDIUM,1
+DS01,SEC,Security,Sensitive columns with a classification tag (%),pct,100,4,HIGH,1
+DS02,SEC,Security,Principals with direct write on prod (count),count,4,3,HIGH,1
+DS03,SEC,Security,Sensitive columns protected by a column mask (%),pct,100,3,MEDIUM,1
+MM01,META,Metadata,Tables with a description (%),pct,100,2,MEDIUM,1
+MM02,META,Metadata,Columns with a description (%),pct,100,2,LOW,1
+MM03,META,Metadata,Tables with lineage recorded (%),pct,100,2,LOW,1
+DQ01,DQ,Quality,Gold tables covered by a DQ rule (%),pct,100,3,HIGH,1
+DQ02,DQ,Quality,DQ rules passing in the latest batch (%),pct,100,3,HIGH,1
+DQ03,DQ,Quality,HARD DQ failures in the latest batch (count),count,3,4,HIGH,1
+OP01,OPS,Operations,Successful batches in the last 30 days (%),pct,100,3,HIGH,1
+OP02,OPS,Operations,Tables not read in the last 90 days (count),count,20,1,LOW,1
+IN01,INT,Integration,Jobs succeeded in the latest batch (%),pct,100,3,HIGH,1
+IN02,INT,Integration,Bronze jobs with a defined source (%),pct,100,1,LOW,1
+AR01,ARCH,Architecture,Tables outside brz/sil/gld naming convention (count),count,5,1,LOW,1
+AR02,ARCH,Architecture,Gold tables without a surrogate key column (count),count,5,2,MEDIUM,1

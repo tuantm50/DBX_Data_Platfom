@@ -1,0 +1,11 @@
+resources:
+  apps:
+    audit_app:
+      name: dp-data-audit
+      description: Data platform audit - current status scorecard (phase 1, Databricks only)
+      source_code_path: ../app
+      resources:
+        - name: sql-warehouse
+          sql_warehouse:
+            id: ${var.warehouse_id}
+            permission: CAN_USE

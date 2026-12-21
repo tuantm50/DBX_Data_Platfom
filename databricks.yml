@@ -10,6 +10,9 @@ variables:
     default: workspace
   batch_group:
     default: DAILY
+  warehouse_id:
+    description: SQL warehouse the audit app uses (Free Edition serverless starter warehouse)
+    default: 8395d7a9c8577378
 
 targets:
   dev:
