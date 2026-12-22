@@ -46,6 +46,7 @@ def header(title: str):
         r = runs()
     except Exception as e:
         st.error(f"Cannot read audit tables ({type(e).__name__}). Run job dp_audit first and grant the app access to {CATALOG}.{SCHEMA}.")
+        st.code(str(e)[:600])   # shows TABLE_OR_VIEW_NOT_FOUND (no run yet) vs PERMISSION_DENIED (grant missing)
         st.stop()
     if r.empty:
         st.warning("No audit run yet. Run the dp_audit job.")
