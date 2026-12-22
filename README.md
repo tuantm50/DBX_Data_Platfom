@@ -125,7 +125,12 @@ src/setup/                    init_tables, load_metadata (full sync), generate_s
 src/ingest/                   ingest_holidays_api, ingest_kafka
 src/quality/dq_checks.py      data-quality gate
 src/sql/                      silver and gold transformations (@CATALOG placeholder)
-ETL/ BRZ/ GLD/ SIL/           legacy Fabric notebooks (reference only)
+src/audit/                    data audit: connector (metadata reads), checks, scoring, run_audit notebook
+src/quality/                  also tag_report + governance_report (feed the governance dashboard)
+metadata/audit_checklist.csv  29 audit checks (weight, severity, target); audit_config.json = customer conventions
+app/                          Streamlit Databricks App "dp-data-audit" (reads etl.audit_* only)
+dashboards/                   Lakeview dashboards (sales control tower, governance admin)
+_ETL/ _BRZ/                   legacy Fabric notebooks (reference only)
 ```
 
 ---
@@ -157,11 +162,58 @@ SELECT * FROM workspace.etl.etl_dq_result WHERE STATUS = 'FAIL';
 SELECT * FROM workspace.gld.gld_a_pnl_summary ORDER BY year_month, region;
 ```
 
-## 6. How to extend
+## 6. Data audit and audit app
+
+A metadata-only audit of the platform, built to be attached to a customer workspace. It never reads customer data: only `information_schema`,
+`system.access / billing / compute / lakeflow` and the `etl.*` control tables (`DESCRIBE DETAIL` is used for table size: file statistics only).
+Requirements: `docs/REQUIREMENT_DASHBOAR_AUDIT_RESULT.pdf` (5 outputs); concept: `docs/Data_Platform_Audit_Proposal_v3 2.pdf`.
+
+```
+job dp_audit (daily 07:30 Asia/Saigon) -> src/audit/run_audit.py
+   metadata/audit_config.json   customer conventions: layers, excluded schemas, windows, freshness, grant/shared-account rules
+   connector.py   the only place that reads the platform (a failed read = NOT_AVAILABLE, not an error)
+   checks.py      one function per check_id in metadata/audit_checklist.csv (29 checks)
+   scoring.py     check score 0-5 -> weighted group score -> overall = mean of the 7 group scores (INFO checks are not scored)
+   writes (append, keyed by run_id = history): etl.audit_run, audit_check_result, audit_group_score, audit_finding,
+                                               audit_inventory, audit_sensitive_column, audit_cost
+app/ (Streamlit, Databricks App dp-data-audit) -> reads those tables through a SQL warehouse
+```
+
+| App page | Requirement output | Content |
+|---|---|---|
+| Scorecard | overview | overall + 7 area scores, change vs previous run, weakest area, **what to focus on**, score trend |
+| 1 Inventory | Output 1 | tables and views counted separately, columns per layer (`UNCLASSIFIED` for non-matching schemas), PII/PHI/Confidential split with source `tag` vs `heuristic`, tagged vs untagged, run-vs-run history |
+| 2 Security | Output 2 | % masked, direct write, over-broad grants, shared accounts, machine accounts reading sensitive tables, AWS key age (needs the AWS connector) |
+| 3 Metadata | Output 3 | descriptions, owner / steward / both, lineage, **by layer**, missing tables with sensitive ones first |
+| 4 Quality and Architecture | Output 4 | DQ coverage and violations (read from `etl_dq_result`), freshness vs expected cycle, naming, missing keys, duplicate structure |
+| 5 Cost and Storage | Output 5 | cost per TB, cost by owner/machine account and by tag, unread tables with size, job failure rate (running excluded), idle-cluster candidates |
+| 6 Checks by Output, 7 Backlog | | all checks by area; findings by severity/group/layer with CSV export |
+
+**Scoring:** `pct` checks score `5 * value / target` (capped at 5); `count` checks score 5 at 0 and 0 at `target` or more; `info` is shown only.
+PASS >= 4, WARN >= 2.5, else FAIL. `NOT_AVAILABLE` (source unreadable) and `INFO` are left out of the averages.
+Heuristic results say so: sensitive columns without a tag are guessed from the column name (`metadata/sensitivity_policy.csv`); idle clusters are a proxy
+(all-purpose cluster with no or long auto-termination); lineage is reported as "not recorded yet", never "no lineage".
+
+**Deploy and run:**
+```powershell
+databricks bundle deploy -p <profile>                              # also deploys the app (resources/apps.yml)
+databricks bundle run job_audit_demo_flaws -p <profile>            # demo: plant weak points (ACTION=CLEAN removes them)
+databricks bundle run job_demo_failing -p <profile>                # demo: a job that fails, run it 2-3 times
+databricks bundle run job_audit -p <profile>                       # audit run; optional --params WRITE_ALLOWLIST=<principals allowed to write>
+```
+Grants for the customer workspace: the audit job identity needs `BROWSE`/`USE` on the catalog and `SELECT` on `system.*`
+(`access`, `billing`, `compute`, `lakeflow`) and no table SELECT. The app's service principal needs `USE CATALOG`, `USE SCHEMA` and `SELECT` on `workspace.etl`
+(the SQL warehouse permission is set by the bundle; `warehouse_id` is a bundle variable).
+Add a check = a function in `checks.py` plus a row in `audit_checklist.csv`; change a convention = edit `audit_config.json`.
+
+**Not in the Databricks phase:** Oracle and AWS connectors (AWS access-key rotation DS07 shows NOT_AVAILABLE), cost by tag key breakdown beyond tagged/untagged,
+and the proposal's pipeline-level checks (pipelines with tests/retry, direct edits on prod from `system.access.audit`).
+
+## 7. How to extend
 Add a table = add a SQL file in `src/sql/` (or a file/JDBC source) and a row in `metadata/etl_job.csv`, deploy, run the `load_metadata` task
 of `job_setup` (it fully syncs `etl_job`: rows removed from the CSV are deleted). Gold tables should reuse the conformed dimension keys and be added to `dq_checks.py`.
 
-## 7. Known limits
+## 8. Known limits
 - Free Edition: serverless only, no email alerts, single `dev` target. Surrogate keys are `ROW_NUMBER` per rebuild, so refresh the BI model fully after each load.
 - `gld_d_sales_hierarchy` is Type 1 (re-orgs restate the hierarchy); history of who reported to whom is in `gld_d_employee`.
 - All business data (products, brands, prices, opex, targets) is synthetic and not calibrated to a real company.

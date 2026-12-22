@@ -1,7 +1,6 @@
-import plotly.express as px
 import streamlit as st
 
-from db import header, query, score_color, t
+from db import fmt_value, header, query, score_color, t
 
 run_id, _ = header("Checks by output")
 res = query(f"SELECT * FROM {t('audit_check_result')} WHERE run_id = '{run_id}'")
@@ -16,7 +15,7 @@ for out in ["Governance", "Security", "Metadata", "Quality", "Operations", "Inte
     for col, r in zip(cols, sub.itertuples()):
         with col, st.container(border=True):
             st.caption(f"{r.check_id}  {r.title}")
-            val = "n/a" if r.value != r.value else (f"{r.value:.1f}%" if r.kind == "pct" else f"{r.value:.0f}")
+            val = fmt_value(r)
             st.markdown(f"<span style='font-size:1.8rem;color:{score_color(r.score)}'>{val}</span>", unsafe_allow_html=True)
             st.caption(f"score {'n/a' if r.score != r.score else f'{r.score:.1f}'} / 5  |  {r.status}")
             if r.note: st.caption(f"Note: {r.note}")

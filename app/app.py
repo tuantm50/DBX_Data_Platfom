@@ -28,8 +28,26 @@ for i, r in enumerate(groups.itertuples()):
             st.markdown(f"<span style='font-size:2rem;color:{score_color(r.score)}'>{'n/a' if pd.isna(r.score) else f'{r.score:.2f}'}</span> / 5", unsafe_allow_html=True)
             if delta: st.caption(f"{delta} vs previous run")
 
+st.subheader("What to focus on")
+top = query(f"SELECT f.check_id, c.title, f.group_code, f.severity, f.weight, count(*) AS items FROM {t('audit_finding')} f "
+            f"JOIN {t('audit_check_result')} c ON c.run_id = f.run_id AND c.check_id = f.check_id WHERE f.run_id = '{run_id}' "
+            f"GROUP BY f.check_id, c.title, f.group_code, f.severity, f.weight")
+if top.empty:
+    st.success("No findings in this run.")
+else:
+    top["_o"] = top["severity"].map({"HIGH": 0, "MEDIUM": 1, "LOW": 2})
+    top = top.sort_values(["_o", "weight", "items"], ascending=[True, False, False]).head(6).drop(columns="_o")
+    st.dataframe(top.rename(columns={"check_id": "check", "group_code": "area"}), use_container_width=True, hide_index=True)
+    st.caption("Highest severity and weight first. The full list with objects and reasons is on the Backlog page.")
+
+hist = query(f"SELECT run_ts, overall_score FROM {t('audit_run')} ORDER BY run_ts")
+if len(hist) > 1:
+    import plotly.express as px
+    st.subheader("Overall score by run")
+    st.plotly_chart(px.line(hist, x="run_ts", y="overall_score", markers=True, range_y=[0, 5]), use_container_width=True)
+
 st.subheader("All checks")
 checks = query(f"SELECT check_id AS id, output, title, value, target, score, status, n_findings AS findings, note "
                f"FROM {t('audit_check_result')} WHERE run_id = '{run_id}' ORDER BY score ASC NULLS LAST")
 st.dataframe(checks, use_container_width=True, hide_index=True)
-st.caption("NOT_AVAILABLE = the source (for example a system table) is not readable in this workspace; it is left out of the score.")
+st.caption("NOT_AVAILABLE = the source (for example a system table) is not readable in this workspace; INFO = shown but not scored. Both are left out of the score.")

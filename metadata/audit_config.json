@@ -1,0 +1,42 @@
+{
+  "_comment": "Customer-specific audit settings, agreed with the Senior DE. Everything the audit treats as a convention lives here, not in code.",
+  "layers": {
+    "brz": "BRZ",
+    "sil": "SIL",
+    "gld": "GLD"
+  },
+  "excluded_schemas": [
+    "information_schema",
+    "default"
+  ],
+  "unused_days": 90,
+  "job_window_days": 7,
+  "batch_window_days": 30,
+  "cost_window_days": 30,
+  "freshness_hours": {
+    "BRZ": 36,
+    "SIL": 36,
+    "GLD": 36
+  },
+  "broad_privileges": [
+    "ALL PRIVILEGES",
+    "MODIFY",
+    "MANAGE",
+    "CREATE TABLE"
+  ],
+  "broad_read_grantees": [
+    "account users"
+  ],
+  "shared_account_patterns": [
+    "^shared",
+    "(^|[._-])shared([._-]|$)",
+    "^team[._-]",
+    "^admin$",
+    "^etl[._-]?user$",
+    "^dev[._-]?team"
+  ],
+  "shared_account_confirmed": [],
+  "machine_account_regex": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+  "idle_cluster_max_autotermination_min": 120,
+  "write_allowlist": []
+}

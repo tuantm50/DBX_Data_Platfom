@@ -94,6 +94,31 @@ resources:
             notebook_path: ../src/audit/run_audit.py
             base_parameters: { CATALOG: "${var.catalog}" }
 
+    # Audit demo: plant weak points (untagged sensitive columns, naming/duplicate/no-key tables, optional risky grants) or clean them
+    job_audit_demo_flaws:
+      name: dp_audit_demo_flaws
+      max_concurrent_runs: 1
+      parameters:
+        - { name: ACTION, default: PLANT }
+        - { name: DEMO_PRINCIPAL, default: "" }
+      tasks:
+        - task_key: flaws
+          notebook_task:
+            notebook_path: ../src/setup/audit_demo_flaws.py
+            base_parameters:
+              CATALOG: "${var.catalog}"
+              ACTION: "{{job.parameters.ACTION}}"
+              DEMO_PRINCIPAL: "{{job.parameters.DEMO_PRINCIPAL}}"
+
+    # Audit demo: always fails, gives the job-failure check something to report
+    job_demo_failing:
+      name: dp_demo_failing
+      max_concurrent_runs: 1
+      tasks:
+        - task_key: fail
+          notebook_task:
+            notebook_path: ../src/setup/demo_failing_job.py
+
     # Manual demo: ACTION=BREAK leaves sensitive columns untagged, ACTION=FIX restores
     job_governance_demo:
       name: dp_governance_demo

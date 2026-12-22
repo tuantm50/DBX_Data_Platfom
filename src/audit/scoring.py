@@ -5,21 +5,23 @@ GROUPS = {"GOV": "Data Governance", "SEC": "Data Security", "META": "Metadata Ma
 
 
 def check_score(kind, target, value):
-    """pct: higher is better, `target` pct = full marks. count: 0 = full marks, `target` or more = 0."""
-    if value is None:
+    """pct: higher is better, `target` pct = full marks. count: 0 = full marks, `target` or more = 0. info: shown, never scored."""
+    if value is None or kind == "info":
         return None
     if kind == "pct":
         return round(min(5.0, 5.0 * value / target), 2)
     return round(max(0.0, 5.0 * (1 - value / target)), 2)
 
 
-def status(score):
+def status(score, kind="pct", value=None):
+    if kind == "info":
+        return "INFO" if value is not None else "NOT_AVAILABLE"
     if score is None: return "NOT_AVAILABLE"
     return "PASS" if score >= 4 else "WARN" if score >= 2.5 else "FAIL"
 
 
 def group_scores(results):
-    """results: dicts with group_code, weight, score. NOT_AVAILABLE checks are left out of the weighted average."""
+    """results: dicts with group_code, weight, score. NOT_AVAILABLE and INFO checks are left out of the weighted average."""
     out = {}
     for g in GROUPS:
         rs = [r for r in results if r["group_code"] == g and r["score"] is not None]

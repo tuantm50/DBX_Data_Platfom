@@ -8,7 +8,8 @@ from databricks.sdk.core import Config
 
 CATALOG = os.getenv("AUDIT_CATALOG", "workspace")
 SCHEMA = os.getenv("AUDIT_SCHEMA", "etl")
-LAYER_COLOR = {"BRZ": "#B87333", "SIL": "#9AA5B1", "GLD": "#E6B422", "ALL": "#1F5BB5"}
+LAYER_COLOR = {"BRZ": "#B87333", "SIL": "#9AA5B1", "GLD": "#E6B422", "ALL": "#1F5BB5", "UNCLASSIFIED": "#C9CED6"}
+LAYER_ORDER = ["BRZ", "SIL", "GLD", "UNCLASSIFIED"]
 
 
 @st.cache_resource
@@ -57,3 +58,37 @@ def header(title: str):
 
 def score_color(s):
     return "#9AA5B1" if s is None or pd.isna(s) else "#2E9E6B" if s >= 4 else "#F5A623" if s >= 2.5 else "#D9534F"
+
+
+def fmt_bytes(b):
+    if b is None or pd.isna(b): return "n/a"
+    b = float(b)
+    for u in ("B", "KB", "MB", "GB", "TB"):
+        if b < 1024 or u == "TB": return f"{b:.0f} {u}" if u == "B" else f"{b:.1f} {u}"
+        b /= 1024
+
+
+def fmt_value(r):
+    if r.value != r.value: return "n/a"
+    if r.kind == "pct": return f"{r.value:.1f}%"
+    return f"{r.value:,.2f}" if r.kind == "info" else f"{r.value:.0f}"
+
+
+def check_cards(run_id: str, ids, per_row: int = 4):
+    """Cards (value, score, status, note) for the given check ids, with an expander of findings (object, layer, reason; never data)."""
+    res = query(f"SELECT * FROM {t('audit_check_result')} WHERE run_id = '{run_id}'")
+    fnd = query(f"SELECT check_id, object, layer, reason FROM {t('audit_finding')} WHERE run_id = '{run_id}'")
+    res = res[res["check_id"].isin(ids)].sort_values("check_id")
+    for i in range(0, len(res), per_row):
+        cols = st.columns(per_row)
+        for col, r in zip(cols, res.iloc[i:i + per_row].itertuples()):
+            with col, st.container(border=True):
+                st.caption(f"{r.check_id}  {r.title}")
+                st.markdown(f"<span style='font-size:1.8rem;color:{score_color(r.score)}'>{fmt_value(r)}</span>", unsafe_allow_html=True)
+                st.caption("info only" if r.status == "INFO" else f"score {'n/a' if r.score != r.score else f'{r.score:.1f}'} / 5  |  {r.status}")
+                if r.note: st.caption(f"Note: {r.note}")
+    for r in res.itertuples():
+        sub = fnd[fnd["check_id"] == r.check_id].drop(columns="check_id")
+        if not sub.empty:
+            with st.expander(f"{r.check_id} {r.title}: {len(sub)} items"):
+                st.dataframe(sub, use_container_width=True, hide_index=True)

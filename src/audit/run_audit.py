@@ -1,17 +1,22 @@
 # Databricks notebook source
 # Data audit run (phase 1: Databricks only). Reads METADATA only (information_schema, system tables, etl control tables),
-# runs every enabled check in metadata/audit_checklist.csv, and appends the results, keyed by run_id, to:
-#   etl.audit_run, etl.audit_check_result, etl.audit_group_score, etl.audit_finding, etl.audit_inventory
-# The Streamlit app reads these tables only.
+# runs every enabled check in metadata/audit_checklist.csv with the conventions of metadata/audit_config.json, and appends
+# the results, keyed by run_id, to:
+#   etl.audit_run, audit_check_result, audit_group_score, audit_finding   scorecard, checks, backlog
+#   etl.audit_inventory         one row per table/view (layer, type, columns, sensitive split, size, owner/steward/description)
+#   etl.audit_sensitive_column  one row per sensitive column (category, source tag|heuristic, tagged, masked)
+#   etl.audit_cost              list-price cost per day / owner / sku / tag set
+# The Streamlit app reads these tables only. History of every run is kept so days can be compared.
 import os
 import sys
+import json
 import uuid
 import datetime as dt
 import pandas as pd
 from pyspark.sql import functions as F
 
 sys.path.append(os.path.abspath(".."))
-from audit.connector import DatabricksConnector, LAYERS
+from audit.connector import DatabricksConnector, UNCLASSIFIED, VIEW_TYPES
 from audit.checks import CHECKS, load
 from audit.scoring import GROUPS, check_score, status, group_scores
 
@@ -21,15 +26,17 @@ CAT = dbutils.widgets.get("CATALOG")
 RUN_ID = uuid.uuid4().hex[:12]
 RUN_TS = dt.datetime.now(dt.timezone(dt.timedelta(hours=7))).replace(tzinfo=None)
 
+cfg = json.load(open(os.path.abspath("../../metadata/audit_config.json"), encoding="utf-8"))
 policy_pdf = pd.read_csv(os.path.abspath("../../metadata/sensitivity_policy.csv"), dtype=str)
 policy = [(r.pattern, r.category, r.severity) for r in policy_pdf.itertuples()]
 checklist = pd.read_csv(os.path.abspath("../../metadata/audit_checklist.csv"), dtype=str)
 checklist = checklist[checklist.enabled == "1"]
 
 me = spark.sql("SELECT current_user()").collect()[0][0]
-con = DatabricksConnector(spark, CAT, policy)
-ctx = load(con)
-ctx["allow"] = {me} | {x.strip() for x in dbutils.widgets.get("WRITE_ALLOWLIST").split(",") if x.strip()}
+now = spark.sql("SELECT current_timestamp() AS n").collect()[0][0].replace(tzinfo=None)
+con = DatabricksConnector(spark, CAT, policy, cfg)
+ctx = load(con, now)
+ctx["allow"] = {me} | set(cfg["write_allowlist"]) | {x.strip() for x in dbutils.widgets.get("WRITE_ALLOWLIST").split(",") if x.strip()}
 
 # COMMAND ----------
 
@@ -46,7 +53,7 @@ for r in checklist.itertuples():
     score = check_score(r.kind, float(r.target), out["value"])
     results.append(dict(run_id=RUN_ID, check_id=r.check_id, group_code=r.group_code, output=r.output, title=r.title, kind=r.kind,
                         value=None if out["value"] is None else float(round(out["value"], 2)), target=float(r.target),
-                        weight=float(r.weight), severity=r.severity, score=score, status=status(score),
+                        weight=float(r.weight), severity=r.severity, score=score, status=status(score, r.kind, out["value"]),
                         n_findings=len(out["findings"]), note=out.get("note")))
     for obj, layer, reason in out["findings"]:
         findings.append((RUN_ID, r.check_id, r.group_code, r.severity, float(r.weight), obj, layer, reason))
@@ -55,9 +62,11 @@ gs = group_scores(results)
 overall = [v for v in gs.values() if v is not None]
 overall = round(sum(overall) / len(overall), 2) if overall else None
 
+
 def save(rows, schema, name):
     spark.createDataFrame(rows, schema).withColumn("run_ts", F.lit(RUN_TS)) \
         .write.mode("append").option("mergeSchema", "true").saveAsTable(f"{CAT}.etl.{name}")
+
 
 save([(RUN_ID, overall, len(results), sum(r["status"] == "NOT_AVAILABLE" for r in results), len(findings), me)],
      "run_id string, overall_score double, n_checks int, n_not_available int, n_findings int, run_by string", "audit_run")
@@ -68,22 +77,39 @@ save([(r["run_id"], r["check_id"], r["group_code"], r["output"], r["title"], r["
 save([(RUN_ID, g, GROUPS[g], gs[g]) for g in GROUPS], "run_id string, group_code string, group_name string, score double", "audit_group_score")
 save(findings, "run_id string, check_id string, group_code string, severity string, weight double, object string, layer string, reason string", "audit_finding")
 
-inv = []
-cols_by_tbl = {}
-for c in ctx["columns"] or []:
-    cols_by_tbl.setdefault((c["schema_name"], c["table_name"]), []).append(c["column_name"])
+# --- inventory: every non-system table and view, any schema (tables outside the layer convention = UNCLASSIFIED) -----
+cols_by_tbl, desc_by_tbl = {}, {}
+for c in ctx["columns_all"] or []:
+    k = (c["schema_name"], c["table_name"])
+    cols_by_tbl[k] = cols_by_tbl.get(k, 0) + 1
+    desc_by_tbl[k] = desc_by_tbl.get(k, 0) + (1 if (c["comment"] or "").strip() else 0)
 sens_by_tbl = {}
-for s, t, c, cat in ctx["sens_cols"]:
-    sens_by_tbl.setdefault((s, t), []).append(c)
-for t in ctx["tables"] or []:
+for s in ctx["sens"]:
+    sens_by_tbl.setdefault((s["schema"], s["table"]), []).append(s)
+sizes = ctx["sizes"] or {}
+inv = []
+for t in (ctx["tables_all"] or []):
     k = (t["schema_name"], t["table_name"])
-    sens = sens_by_tbl.get(k, [])
-    inv.append((RUN_ID, LAYERS[k[0]], k[0], k[1], len(cols_by_tbl.get(k, [])), len(sens),
-                sum(1 for c in sens if (k[0], k[1], c) in ctx["col_class"]), t["table_owner"],
-                "data_steward" in ctx["tbl_tagnames"].get(k, set()), "data_classification" in ctx["tbl_tagnames"].get(k, set()),
-                bool((t["comment"] or "").strip())))
-save(inv, "run_id string, layer string, schema_name string, table_name string, n_columns int, n_sensitive int, n_sensitive_tagged int, "
-          "table_owner string, has_steward boolean, has_classification boolean, has_comment boolean", "audit_inventory")
+    sl = sens_by_tbl.get(k, [])
+    cat = lambda n: sum(1 for s in sl if s["category"] == n)
+    inv.append((RUN_ID, con.layer(k[0]), k[0], k[1], "VIEW" if t["table_type"] in VIEW_TYPES else "TABLE", cols_by_tbl.get(k, 0), desc_by_tbl.get(k, 0),
+                len(sl), cat("PII"), cat("PHI"), cat("Confidential"), sum(s["tagged"] for s in sl), sum(s["masked"] for s in sl),
+                sum(s["source"] == "heuristic" for s in sl), t["table_owner"], "data_steward" in ctx["tbl_tagnames"].get(k, set()),
+                "data_classification" in ctx["tbl_tagnames"].get(k, set()), bool((t["comment"] or "").strip()),
+                sizes.get(k), t["last_altered"], k in ctx["tbl_set"]))
+save(inv, "run_id string, layer string, schema_name string, table_name string, table_type string, n_columns int, n_described_columns int, "
+          "n_sensitive int, n_pii int, n_phi int, n_confidential int, n_sensitive_tagged int, n_sensitive_masked int, n_sensitive_heuristic int, "
+          "table_owner string, has_steward boolean, has_classification boolean, has_comment boolean, size_bytes long, last_altered timestamp, in_scope boolean",
+     "audit_inventory")
+save([(RUN_ID, s["layer"], s["schema"], s["table"], s["column"], s["category"], s["source"], s["tagged"], s["masked"]) for s in ctx["sens"]],
+     "run_id string, layer string, schema_name string, table_name string, column_name string, category string, source string, tagged boolean, masked boolean",
+     "audit_sensitive_column")
+
+# --- cost (aggregated per day / owner / sku / tag set; no query text, no data) --------------------------------------
+cost_rows = [(RUN_ID, r["usage_date"], r["owner"], r["sku_name"], json.dumps(r["tags"], sort_keys=True) if r["tags"] else None, bool(r["tags"]),
+              float(r["quantity"] or 0), float(r["cost_usd"] or 0)) for r in ctx["cost"] or []]
+if cost_rows:
+    save(cost_rows, "run_id string, usage_date date, owner string, sku_name string, tags string, has_tag boolean, quantity double, cost_usd double", "audit_cost")
 
 print(f"run {RUN_ID}: overall {overall}, {len(results)} checks ({sum(r['status']=='NOT_AVAILABLE' for r in results)} not available), {len(findings)} findings")
 display(spark.createDataFrame([(g, GROUPS[g], gs[g]) for g in GROUPS], "code string, group string, score double"))
