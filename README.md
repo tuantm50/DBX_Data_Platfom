@@ -1,4 +1,4 @@
-# DBX Data Platform - Dairy Sales & Distribution (sample)
+﻿# DBX Data Platform - Dairy Sales & Distribution (sample)
 
 A sample **medallion data platform (Bronze -> Silver -> Gold)** on Databricks, deployed as a **Databricks Asset Bundle**.
 Business: a (fictional) Vietnamese company selling **milk goods** through distributors and salesmen. The ETL is **metadata-driven**
@@ -173,7 +173,7 @@ job dp_audit (daily 07:30 Asia/Saigon) -> src/audit/run_audit.py
    metadata/audit_config.json   customer conventions: layers, excluded schemas, windows, freshness, grant/shared-account rules
    connector.py   the only place that reads the platform (a failed read = NOT_AVAILABLE, not an error)
    checks.py      one function per check_id in metadata/audit_checklist.csv (29 checks)
-   scoring.py     check score 0-5 -> weighted group score -> overall = mean of the 7 group scores (INFO checks are not scored)
+   scoring.py     check score 0-10 -> weighted group score -> overall = mean of the 7 group scores (INFO checks are not scored)
    writes (append, keyed by run_id = history): etl.audit_run, audit_check_result, audit_group_score, audit_finding,
                                                audit_inventory, audit_sensitive_column, audit_cost
 app/ (Streamlit, Databricks App dp-data-audit) -> reads those tables through a SQL warehouse
@@ -181,16 +181,17 @@ app/ (Streamlit, Databricks App dp-data-audit) -> reads those tables through a S
 
 | App page | Requirement output | Content |
 |---|---|---|
-| Scorecard | overview | overall + 7 area scores, change vs previous run, weakest area, **what to focus on**, score trend |
-| 1 Inventory | Output 1 | tables and views counted separately, columns per layer (`UNCLASSIFIED` for non-matching schemas), PII/PHI/Confidential split with source `tag` vs `heuristic`, tagged vs untagged, run-vs-run history |
-| 2 Security | Output 2 | % masked, direct write, over-broad grants, shared accounts, machine accounts reading sensitive tables, AWS key age (needs the AWS connector) |
-| 3 Metadata | Output 3 | descriptions, owner / steward / both, lineage, **by layer**, missing tables with sensitive ones first |
-| 4 Quality and Architecture | Output 4 | DQ coverage and violations (read from `etl_dq_result`), freshness vs expected cycle, naming, missing keys, duplicate structure |
-| 5 Cost and Storage | Output 5 | cost per TB, cost by owner/machine account and by tag, unread tables with size, job failure rate (running excluded), idle-cluster candidates |
-| 6 Checks by Output, 7 Backlog | | all checks by area; findings by severity/group/layer with CSV export |
+| Overall | overview | overall + 7 area scores (click a card to open its page), explanation of the scoring, change vs previous run, weakest area, **what to focus on**, score trend, all checks |
+| Governance | Output 1 | tables and views counted separately, columns per layer (`UNCLASSIFIED` for non-matching schemas), PII/PHI/Confidential split with source `tag` vs `heuristic`, tagging checks, run-vs-run history |
+| Security | Output 2 | data protection (% masked) and access (direct write, over-broad grants, shared accounts, machine accounts reading sensitive tables, AWS key age) |
+| Metadata | Output 3 | descriptions, owner / steward / both, lineage, **by layer**, missing tables with sensitive ones first |
+| Quality & Architecture | Output 4 | DQ coverage and violations (read from `etl_dq_result`), freshness vs expected cycle, naming, missing keys, duplicate structure |
+| Cost & Storage | Output 5 | cost per TB, cost by owner/machine account and by tag, unread tables with size, idle-cluster candidates, job and batch success (running jobs excluded) |
+| Backlog | | findings by severity/group/layer with CSV export |
 
-**Scoring:** `pct` checks score `5 * value / target` (capped at 5); `count` checks score 5 at 0 and 0 at `target` or more; `info` is shown only.
-PASS >= 4, WARN >= 2.5, else FAIL. `NOT_AVAILABLE` (source unreadable) and `INFO` are left out of the averages.
+Every section page ends with "How each check is scored" (rule, weight, severity) and one findings table with a filter. `app/app.py` is only the page router.
+**Scoring (0-10):** `pct` checks score `10 * value / target` (capped at 10); `count` checks score 10 at 0 and 0 at `target` or more; `info` is shown only.
+PASS >= 8, WARN >= 5, else FAIL. Runs stored before the change are on 0-5; the app scales them to 0-10. `NOT_AVAILABLE` (source unreadable) and `INFO` are left out of the averages.
 Heuristic results say so: sensitive columns without a tag are guessed from the column name (`metadata/sensitivity_policy.csv`); idle clusters are a proxy
 (all-purpose cluster with no or long auto-termination); lineage is reported as "not recorded yet", never "no lineage".
 

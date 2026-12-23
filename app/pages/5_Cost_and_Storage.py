@@ -3,9 +3,11 @@ import streamlit as st
 
 from db import LAYER_COLOR, check_cards, fmt_bytes, header, query, t
 
-run_id, _ = header("Cost and storage")
-st.caption("List-price cost from system.billing (aggregated per day, owner, SKU and tag set). Queries and data are never read.")
-check_cards(run_id, ["OP05", "OP06", "OP02", "OP03", "OP04", "OP01"])
+run_id, _ = header("Cost & Storage")
+st.caption("List-price cost from system.billing (aggregated per day, owner, SKU and tag set). Queries and data are never read. "
+           "This page also holds the operations and integration checks (jobs and batches).")
+check_cards(run_id, ["OP05", "OP06", "OP02", "OP04"], per_row=4, title="Cost and storage")
+check_cards(run_id, ["OP03", "OP01", "IN01", "IN02"], per_row=4, title="Jobs and pipelines")
 
 inv = query(f"SELECT layer, table_name, size_bytes FROM {t('audit_inventory')} WHERE run_id = '{run_id}' AND table_type = 'TABLE' AND size_bytes IS NOT NULL")
 if not inv.empty:

@@ -3,9 +3,10 @@ import streamlit as st
 
 from db import LAYER_COLOR, check_cards, header, query, t
 
-run_id, _ = header("Data quality and architecture")
+run_id, _ = header("Quality & Architecture")
 st.caption("DQ results come from the platform's own etl_dq_result table; the audit never runs rules on the data.")
-check_cards(run_id, ["DQ01", "DQ02", "DQ03", "DQ04", "AR01", "AR02", "AR03"])
+check_cards(run_id, ["DQ01", "DQ02", "DQ03", "DQ04"], per_row=4, title="Data quality")
+check_cards(run_id, ["AR01", "AR02", "AR03"], per_row=3, title="Architecture")
 
 inv = query(f"SELECT layer, table_name, last_altered FROM {t('audit_inventory')} WHERE run_id = '{run_id}' AND in_scope AND table_type = 'TABLE' AND last_altered IS NOT NULL")
 if not inv.empty:

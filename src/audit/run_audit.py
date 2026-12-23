@@ -18,7 +18,7 @@ from pyspark.sql import functions as F
 sys.path.append(os.path.abspath(".."))
 from audit.connector import DatabricksConnector, UNCLASSIFIED, VIEW_TYPES
 from audit.checks import CHECKS, load
-from audit.scoring import GROUPS, check_score, status, group_scores
+from audit.scoring import GROUPS, SCORE_MAX, check_score, status, group_scores
 
 dbutils.widgets.text("CATALOG", "workspace")
 dbutils.widgets.text("WRITE_ALLOWLIST", "")
@@ -68,8 +68,8 @@ def save(rows, schema, name):
         .write.mode("append").option("mergeSchema", "true").saveAsTable(f"{CAT}.etl.{name}")
 
 
-save([(RUN_ID, overall, len(results), sum(r["status"] == "NOT_AVAILABLE" for r in results), len(findings), me)],
-     "run_id string, overall_score double, n_checks int, n_not_available int, n_findings int, run_by string", "audit_run")
+save([(RUN_ID, overall, len(results), sum(r["status"] == "NOT_AVAILABLE" for r in results), len(findings), me, int(SCORE_MAX))],
+     "run_id string, overall_score double, n_checks int, n_not_available int, n_findings int, run_by string, score_max int", "audit_run")
 save([(r["run_id"], r["check_id"], r["group_code"], r["output"], r["title"], r["kind"], r["value"], r["target"], r["weight"], r["severity"],
        r["score"], r["status"], r["n_findings"], r["note"]) for r in results],
      "run_id string, check_id string, group_code string, output string, title string, kind string, value double, target double, "
