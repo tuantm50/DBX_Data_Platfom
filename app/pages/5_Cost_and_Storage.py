@@ -1,3 +1,4 @@
+import pandas as pd
 import plotly.express as px
 import streamlit as st
 
@@ -28,12 +29,30 @@ if cost is None or cost.empty:
     st.stop()
 st.subheader("Cost over the audit window")
 st.metric("Total list-price cost (USD)", f"{cost['cost_usd'].sum():,.2f}")
+with st.expander("How to read these charts", expanded=True):
+    st.markdown(
+        "- **List-price cost** = billed usage (DBUs, from `system.billing.usage`) x the public list price of each SKU (`system.billing.list_prices`). "
+        "It is an estimate of the usage value, **not the invoice**: discounts, committed-spend contracts and credits are not applied. "
+        "Use it to compare and rank, not as the amount owed.\n"
+        "- **SKU** = one billable product type. The name shows the tier, the workload and the region, for example "
+        "`..._SERVERLESS_SQL_COMPUTE_...` = SQL warehouse queries, `..._JOBS_SERVERLESS_COMPUTE_...` = job runs, "
+        "`..._ALL_PURPOSE_...` = notebooks and interactive compute, `..._STORAGE_...` = storage.\n"
+        "- **Cost by owner / machine account**: who ran the usage. A long id (a UUID) is a service principal, an email is a person, "
+        "`unknown` means the billing record carries no identity.\n"
+        "- **Cost with / without a tag**: share of the cost that has at least one custom tag. Untagged cost cannot be charged back to a team or project (check OP06).\n"
+        "- **Daily cost**: total cost per day. Days with no usage show as 0.")
 a, b = st.columns(2)
 own = cost.groupby("owner")["cost_usd"].sum().reset_index().sort_values("cost_usd", ascending=False).head(15)
 a.plotly_chart(px.bar(own, x="cost_usd", y="owner", orientation="h", title="Cost by owner / machine account"), use_container_width=True)
 tg = cost.assign(tagged=cost["has_tag"].map({True: "tagged", False: "untagged"})).groupby("tagged")["cost_usd"].sum().reset_index()
 b.plotly_chart(px.pie(tg, names="tagged", values="cost_usd", title="Cost with / without a tag", color="tagged", color_discrete_map={"tagged": "#2E9E6B", "untagged": "#D9534F"}), use_container_width=True)
-day = cost.groupby("usage_date")["cost_usd"].sum().reset_index()
-st.plotly_chart(px.line(day, x="usage_date", y="cost_usd", markers=True, title="Daily cost"), use_container_width=True)
+cost["usage_date"] = pd.to_datetime(cost["usage_date"])
+day = cost.groupby("usage_date")["cost_usd"].sum()
+run_day = pd.to_datetime(query(f"SELECT run_ts FROM {t('audit_run')} WHERE run_id = '{run_id}'").iloc[0, 0]).normalize().tz_localize(None)
+days = pd.date_range(min(day.index.min(), run_day - pd.Timedelta(days=30)), max(day.index.max(), run_day))
+day = day.reindex(days, fill_value=0.0).rename_axis("usage_date").reset_index()    # days without usage have no billing row: show them as 0
+st.plotly_chart(px.line(day, x="usage_date", y="cost_usd", markers=True, title="Daily cost (USD, days without usage = 0)"), use_container_width=True)
 sku = cost.groupby("sku_name")["cost_usd"].sum().reset_index().sort_values("cost_usd", ascending=False).head(10)
+sku["share_%"] = (100 * sku["cost_usd"] / cost["cost_usd"].sum()).round(1)
+st.caption("Cost by SKU (billable product type), highest first")
 st.dataframe(sku, use_container_width=True, hide_index=True)

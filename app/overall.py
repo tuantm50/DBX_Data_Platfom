@@ -43,7 +43,7 @@ cols = st.columns(4)
 for i, r in enumerate(groups.itertuples()):
     delta = None if r.group_code not in prev or pd.isna(prev[r.group_code]) or pd.isna(r.score) else f"{r.score - prev[r.group_code]:+.1f}"
     with cols[i % 4]:
-        with st.container(border=True):
+        with st.container(border=True, height=150):
             st.page_link(PAGE[r.group_code], label=f"**{r.group_name}**  ->", use_container_width=True)
             st.markdown(f"<span style='font-size:2rem;color:{score_color(r.score)}'>{fmt_score(r.score)}</span> / {SCORE_MAX}", unsafe_allow_html=True)
             if delta: st.caption(f"{delta} vs previous run")
@@ -61,9 +61,20 @@ else:
     st.page_link("pages/6_Backlog.py", label="Full list with objects and reasons: Backlog ->")
 
 hist = rr.sort_values("run_ts").assign(score=lambda d: d["overall_score"] * (SCORE_MAX / d["score_max"]))
+st.subheader("Score trend by run")
 if len(hist) > 1:
-    st.subheader("Overall score by run")
-    st.plotly_chart(px.line(hist, x="run_ts", y="score", markers=True, range_y=[0, SCORE_MAX]), use_container_width=True)
+    gh = query(f"SELECT run_id, group_name AS series, score FROM {t('audit_group_score')}")
+    scale = rr.set_index("run_id").apply(lambda r: SCORE_MAX / r["score_max"], axis=1)       # older runs were stored on 0-5
+    gh = gh[gh["run_id"].isin(scale.index)].assign(run_ts=lambda d: d["run_id"].map(rr.set_index("run_id")["run_ts"]),
+                                                   score=lambda d: d["score"] * d["run_id"].map(scale))
+    long = pd.concat([hist.assign(series="Overall")[["run_ts", "series", "score"]], gh[["run_ts", "series", "score"]]], ignore_index=True)
+    fig = px.line(long.sort_values("run_ts"), x="run_ts", y="score", color="series", markers=True, range_y=[0, SCORE_MAX])
+    fig.for_each_trace(lambda tr: tr.update(line=dict(width=5, color="#111111"), marker=dict(size=9)) if tr.name == "Overall" else tr.update(line=dict(width=2)))
+    st.plotly_chart(fig, use_container_width=True)
+    st.caption("The thick black line is the overall score (the average of the area scores). The thinner lines are the 7 areas, so you can see "
+               "which area moved the overall score between two runs. Click a name in the legend to hide or show a line. Each point is one audit run.")
+else:
+    st.info("Only one audit run so far. The trend appears after the next run of dp_audit.")
 
 st.subheader("All checks")
 checks = query(f"SELECT check_id AS id, output, title, value, target, score, status, n_findings AS findings, note "

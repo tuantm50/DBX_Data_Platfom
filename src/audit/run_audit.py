@@ -54,7 +54,7 @@ for r in checklist.itertuples():
     results.append(dict(run_id=RUN_ID, check_id=r.check_id, group_code=r.group_code, output=r.output, title=r.title, kind=r.kind,
                         value=None if out["value"] is None else float(round(out["value"], 2)), target=float(r.target),
                         weight=float(r.weight), severity=r.severity, score=score, status=status(score, r.kind, out["value"]),
-                        n_findings=len(out["findings"]), note=out.get("note")))
+                        n_findings=len(out["findings"]), note=out.get("note"), total=out.get("total"), unit=out.get("unit")))
     for obj, layer, reason in out["findings"]:
         findings.append((RUN_ID, r.check_id, r.group_code, r.severity, float(r.weight), obj, layer, reason))
 
@@ -71,9 +71,9 @@ def save(rows, schema, name):
 save([(RUN_ID, overall, len(results), sum(r["status"] == "NOT_AVAILABLE" for r in results), len(findings), me, int(SCORE_MAX))],
      "run_id string, overall_score double, n_checks int, n_not_available int, n_findings int, run_by string, score_max int", "audit_run")
 save([(r["run_id"], r["check_id"], r["group_code"], r["output"], r["title"], r["kind"], r["value"], r["target"], r["weight"], r["severity"],
-       r["score"], r["status"], r["n_findings"], r["note"]) for r in results],
+       r["score"], r["status"], r["n_findings"], r["note"], r["total"], r["unit"]) for r in results],
      "run_id string, check_id string, group_code string, output string, title string, kind string, value double, target double, "
-     "weight double, severity string, score double, status string, n_findings int, note string", "audit_check_result")
+     "weight double, severity string, score double, status string, n_findings int, note string, total int, unit string", "audit_check_result")
 save([(RUN_ID, g, GROUPS[g], gs[g]) for g in GROUPS], "run_id string, group_code string, group_name string, score double", "audit_group_score")
 save(findings, "run_id string, check_id string, group_code string, severity string, weight double, object string, layer string, reason string", "audit_finding")
 
@@ -96,10 +96,10 @@ for t in (ctx["tables_all"] or []):
                 len(sl), cat("PII"), cat("PHI"), cat("Confidential"), sum(s["tagged"] for s in sl), sum(s["masked"] for s in sl),
                 sum(s["source"] == "heuristic" for s in sl), t["table_owner"], "data_steward" in ctx["tbl_tagnames"].get(k, set()),
                 "data_classification" in ctx["tbl_tagnames"].get(k, set()), bool((t["comment"] or "").strip()),
-                sizes.get(k), t["last_altered"], k in ctx["tbl_set"]))
+                sizes.get(k), t["last_altered"], k in ctx["tbl_set"], cfg["freshness_hours"].get(con.layer(k[0]))))
 save(inv, "run_id string, layer string, schema_name string, table_name string, table_type string, n_columns int, n_described_columns int, "
           "n_sensitive int, n_pii int, n_phi int, n_confidential int, n_sensitive_tagged int, n_sensitive_masked int, n_sensitive_heuristic int, "
-          "table_owner string, has_steward boolean, has_classification boolean, has_comment boolean, size_bytes long, last_altered timestamp, in_scope boolean",
+          "table_owner string, has_steward boolean, has_classification boolean, has_comment boolean, size_bytes long, last_altered timestamp, in_scope boolean, fresh_limit_hours int",
      "audit_inventory")
 save([(RUN_ID, s["layer"], s["schema"], s["table"], s["column"], s["category"], s["source"], s["tagged"], s["masked"]) for s in ctx["sens"]],
      "run_id string, layer string, schema_name string, table_name string, column_name string, category string, source string, tagged boolean, masked boolean",

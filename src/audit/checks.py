@@ -84,7 +84,8 @@ def _tbl_check(c, ok, reason, tagkey=None):
     t = c["tables"]
     if t is None: return na(c, "tables_all")
     bad = sens_first(c, [x for x in t if not ok(c, x)], lambda x: (x["schema_name"], x["table_name"]))
-    return {"value": pct(len(t) - len(bad), len(t)), "findings": [(f"{x['schema_name']}.{x['table_name']}", lay(c, x["schema_name"]), reason) for x in bad]}
+    return {"value": pct(len(t) - len(bad), len(t)), "total": len(t), "unit": "layer tables (brz/sil/gld)",
+            "findings": [(f"{x['schema_name']}.{x['table_name']}", lay(c, x["schema_name"]), reason) for x in bad]}
 
 
 has_owner = lambda c, x: bool((x["table_owner"] or "").strip())
@@ -101,7 +102,7 @@ def DG04(c): return _tbl_check(c, has_steward, "No data_steward tag")
 def DS01(c):
     s = c["sens_scope"]
     bad = [x for x in s if not x["tagged"]]
-    return {"value": pct(len(s) - len(bad), len(s)),
+    return {"value": pct(len(s) - len(bad), len(s)), "total": len(s), "unit": "sensitive columns in layer tables",
             "findings": [(f"{x['schema']}.{x['table']}.{x['column']}", x["layer"], f"Looks like {x['category']} (name heuristic) but has no classification tag") for x in bad]}
 
 
@@ -117,7 +118,7 @@ def DS03(c):
     if c["masks"] is None: return na(c, "masks")
     s = c["sens_scope"]
     bad = [x for x in s if not x["masked"]]
-    return {"value": pct(len(s) - len(bad), len(s)), "findings": [(f"{x['schema']}.{x['table']}.{x['column']}", x["layer"], f"{x['category']} column without a column mask") for x in bad]}
+    return {"value": pct(len(s) - len(bad), len(s)), "total": len(s), "unit": "sensitive columns in layer tables", "findings": [(f"{x['schema']}.{x['table']}.{x['column']}", x["layer"], f"{x['category']} column without a column mask") for x in bad]}
 
 
 def DS04(c):
@@ -182,14 +183,14 @@ def MM02(c):
     per = {}
     for x in bad: per[(x["schema_name"], x["table_name"])] = per.get((x["schema_name"], x["table_name"]), 0) + 1
     items = sens_first(c, list(per), lambda k: k)
-    return {"value": pct(len(cols) - len(bad), len(cols)), "findings": [(f"{s}.{t}", lay(c, s), f"{per[(s, t)]} columns without description") for s, t in items[:25]]}
+    return {"value": pct(len(cols) - len(bad), len(cols)), "total": len(cols), "unit": "columns in layer tables", "findings": [(f"{s}.{t}", lay(c, s), f"{per[(s, t)]} columns without description") for s, t in items[:25]]}
 
 
 def MM03(c):
     if c["lineage"] is None: return na(c, "lineage")
     have = {(x["schema_name"], x["table_name"]) for x in c["lineage"]}
     bad = sens_first(c, sorted(c["tbl_set"] - have), lambda k: k)
-    return {"value": pct(len(c["tbl_set"]) - len(bad), len(c["tbl_set"])), "findings": [(f"{s}.{t}", lay(c, s), "Lineage not recorded yet (lineage is only captured for tracked jobs)") for s, t in bad]}
+    return {"value": pct(len(c["tbl_set"]) - len(bad), len(c["tbl_set"])), "total": len(c["tbl_set"]), "unit": "layer tables", "findings": [(f"{s}.{t}", lay(c, s), "Lineage not recorded yet (lineage is only captured for tracked jobs)") for s, t in bad]}
 
 
 # ---------------------------------------------------------------- Data quality
@@ -198,14 +199,14 @@ def DQ01(c):
     text = " ".join(f"{r['CHECK_NAME']} {r['DETAIL'] or ''}".lower() for r in c["dq"])
     gold = sorted(t for s, t in c["tbl_set"] if lay(c, s) == "GLD")
     bad = [t for t in gold if t.lower() not in text and t.lower().replace("gld_", "") not in text]
-    return {"value": pct(len(gold) - len(bad), len(gold)), "findings": [(f"gld.{t}", "GLD", "No DQ check mentions this table (name match heuristic; rules are read from etl.etl_dq_result)") for t in bad]}
+    return {"value": pct(len(gold) - len(bad), len(gold)), "total": len(gold), "unit": "gold tables", "findings": [(f"gld.{t}", "GLD", "No DQ check mentions this table (name match heuristic; rules are read from etl.etl_dq_result)") for t in bad]}
 
 
 def DQ02(c):
     d = c["dq"]
     if d is None or not d: return na(c, "dq")
     bad = [r for r in d if r["STATUS"] != "PASS"]
-    return {"value": pct(len(d) - len(bad), len(d)), "findings": [(r["CHECK_NAME"], "GLD", f"{r['SEVERITY']} rule violated in the latest batch") for r in bad]}
+    return {"value": pct(len(d) - len(bad), len(d)), "total": len(d), "unit": "DQ rules", "findings": [(r["CHECK_NAME"], "GLD", f"{r['SEVERITY']} rule violated in the latest batch") for r in bad]}
 
 
 def DQ03(c):
@@ -226,7 +227,7 @@ def DQ04(c):
         lim = exp.get(lay(c, x["schema_name"]))
         if lim and h > lim:
             bad.append((f"{x['schema_name']}.{x['table_name']}", lay(c, x["schema_name"]), f"Last updated {h:.0f}h ago, expected within {lim}h"))
-    return {"value": pct(len(rows) - len(bad), len(rows)), "findings": bad}
+    return {"value": pct(len(rows) - len(bad), len(rows)), "total": len(rows), "unit": "layer tables", "findings": bad}
 
 
 # ---------------------------------------------------------------- Storage and operations
@@ -234,7 +235,7 @@ def OP01(c):
     b = c["batches"]
     if b is None or not b: return na(c, "batches")
     bad = [x for x in b if (x["JOBS_FAILED"] or 0) > 0 or "FAIL" in (x["BATCH_STATUS"] or "").upper()]
-    return {"value": pct(len(b) - len(bad), len(b)), "findings": [(x["BATCH_ID"], "ALL", f"Batch {x['BATCH_STATUS']}, {x['JOBS_FAILED']} jobs failed") for x in bad]}
+    return {"value": pct(len(b) - len(bad), len(b)), "total": len(b), "unit": "batches", "findings": [(x["BATCH_ID"], "ALL", f"Batch {x['BATCH_STATUS']}, {x['JOBS_FAILED']} jobs failed") for x in bad]}
 
 
 def OP02(c):
@@ -256,7 +257,7 @@ def OP03(c):
     running = len(r) - len(done)
     per = {}
     for x in failed: per[x["job_name"]] = per.get(x["job_name"], 0) + 1
-    return {"value": pct(len(done) - len(failed), len(done)), "note": f"{len(done)} finished runs in {c['cfg']['job_window_days']} days, {running} still running (not counted)" if done else "No finished runs in the window",
+    return {"value": pct(len(done) - len(failed), len(done)), "total": len(done), "unit": "finished job runs", "note": f"{len(done)} finished runs in {c['cfg']['job_window_days']} days, {running} still running (not counted)" if done else "No finished runs in the window",
             "findings": [(j, "ALL", f"{n} failed runs in {c['cfg']['job_window_days']} days") for j, n in sorted(per.items(), key=lambda i: -i[1])]}
 
 
@@ -299,7 +300,7 @@ def IN01(c):
     if b is None or not b: return na(c, "batches")
     x = b[0]
     ok, bad = x["JOBS_SUCCESS"] or 0, x["JOBS_FAILED"] or 0
-    return {"value": pct(ok, ok + bad), "findings": [(x["BATCH_ID"], "ALL", f"{bad} jobs failed in the latest batch")] if bad else []}
+    return {"value": pct(ok, ok + bad), "total": ok + bad, "unit": "jobs", "findings": [(x["BATCH_ID"], "ALL", f"{bad} jobs failed in the latest batch")] if bad else []}
 
 
 def IN02(c):
@@ -307,7 +308,7 @@ def IN02(c):
     if j is None: return na(c, "jobs")
     brz = [x for x in j if x["LAYER"] in ("BRZ", "ING")]
     bad = [x for x in brz if not x["SRC_TYPE"]]
-    return {"value": pct(len(brz) - len(bad), len(brz)), "findings": [(x["JOB_NAME"], "BRZ", "No source type defined") for x in bad]}
+    return {"value": pct(len(brz) - len(bad), len(brz)), "total": len(brz), "unit": "bronze jobs", "findings": [(x["JOB_NAME"], "BRZ", "No source type defined") for x in bad]}
 
 
 # ---------------------------------------------------------------- Architecture

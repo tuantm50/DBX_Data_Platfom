@@ -18,7 +18,10 @@ k = st.columns(4)
 k[0].metric("Tables", len(tbl), f"{len(views)} views counted separately", delta_color="off")
 k[1].metric("Columns", int(inv["n_columns"].sum()))
 k[2].metric("Sensitive columns", sens_n, f"PII {cat['PII']} | PHI {cat['PHI']} | Confidential {cat['Confidential']}", delta_color="off")
-k[3].metric("Sensitive, NOT tagged", sens_n - tagged_n, f"{int((sens['source'] == 'heuristic').sum())} found by column-name guess", delta_color="off")
+scope = sens[sens["layer"] != "UNCLASSIFIED"]
+k[3].metric("Sensitive, NOT tagged", sens_n - tagged_n, f"{int((~scope['tagged']).sum())} in brz/sil/gld (scored by DS01)", delta_color="off")
+st.caption(f"{len(tbl)} tables in total, of which {int(tbl['in_scope'].sum())} are in the brz/sil/gld layers and scored by the checks. "
+           f"The rest ({int((~tbl['in_scope']).sum())}) sit in other schemas (UNCLASSIFIED) and are inventory only.")
 st.caption("Source of the sensitive label: **tag** = the customer tagged the column; **heuristic** = guessed from the column name "
            "(metadata/sensitivity_policy.csv), shown as 'suy doan'. A tag always wins over the guess.")
 

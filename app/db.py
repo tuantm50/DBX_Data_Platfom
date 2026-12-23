@@ -93,6 +93,31 @@ def rule_text(kind, target):
     return "shown for information, not scored"
 
 
+CARD_HEIGHT = 215   # every check card has the same height on every page
+
+
+def explain(r, score) -> str:
+    """Text of the (?) popover on a check card: what is measured, the rule, a worked example with this run's numbers."""
+    lines = [f"**{r.check_id} {r.title}**", f"Weight **{r.weight:g}**, severity **{r.severity}**."]
+    if r.kind == "pct":
+        lines.append(f"Rule: `score = 10 x value / {r.target:g}%`, capped at 10.")
+        if r.value == r.value:
+            lines.append(f"This run: 10 x {r.value:.1f} / {r.target:g} = **{fmt_score(score)}**.")
+    elif r.kind == "count":
+        lines.append(f"Rule: 10 when the count is 0, falling in a straight line to 0 at {r.target:g} or more.")
+        if r.value == r.value:
+            lines.append(f"This run: count {r.value:.0f} of limit {r.target:g} = **{fmt_score(score)}**.")
+    else:
+        lines.append("Shown for information, not scored.")
+    total = getattr(r, "total", None)
+    if total is not None and total == total:
+        lines.append(f"Counted over **{int(total):,} {getattr(r, 'unit', None) or 'items'}** (only objects in the audit scope).")
+    if isinstance(r.note, str) and r.note:
+        lines.append(f"Note: {r.note}")
+    lines.append("PASS >= 8, WARN >= 5, FAIL below. All rules: 'How each check is scored' at the bottom of the page.")
+    return "\n\n".join(lines)
+
+
 def check_cards(run_id: str, ids, per_row: int = 4, title: str = None):
     """One card per check (value, score, status, note), ONE findings table for all of them (object, layer, reason; never data),
     and a short table that explains how each check is scored."""
@@ -104,12 +129,17 @@ def check_cards(run_id: str, ids, per_row: int = 4, title: str = None):
     k = factor(run_id)
     for i in range(0, len(res), per_row):
         for col, r in zip(st.columns(per_row), res.iloc[i:i + per_row].itertuples()):
-            with col, st.container(border=True):
+            with col, st.container(border=True, height=CARD_HEIGHT):
                 sc = None if r.score != r.score else r.score * k
-                st.caption(f"{r.check_id}  {r.title}")
+                head, help_ = st.columns([8, 1])
+                head.caption(f"{r.check_id}  {r.title}")
+                with help_.popover("?"):
+                    st.markdown(explain(r, sc))
                 st.markdown(f"<span style='font-size:1.8rem;color:{score_color(sc)}'>{fmt_value(r)}</span>", unsafe_allow_html=True)
+                total = getattr(r, "total", None)
+                if r.kind == "pct" and total is not None and total == total and r.value == r.value:
+                    st.caption(f"{round(r.value * total / 100):,} of {int(total):,} {getattr(r, 'unit', None) or 'items'} OK")
                 st.caption("info only" if r.status == "INFO" else f"score {fmt_score(sc)} / {SCORE_MAX}  |  {r.status}")
-                if r.note: st.caption(f"Note: {r.note}")
     sub = fnd[fnd["check_id"].isin(ids)]
     if not sub.empty:
         counts = sub.groupby("check_id").size()
