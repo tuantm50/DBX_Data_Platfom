@@ -48,17 +48,14 @@ for i, r in enumerate(groups.itertuples()):
             st.markdown(f"<span style='font-size:2rem;color:{score_color(r.score)}'>{fmt_score(r.score)}</span> / {SCORE_MAX}", unsafe_allow_html=True)
             if delta: st.caption(f"{delta} vs previous run")
 
-st.subheader("What to focus on")
-top = query(f"SELECT f.check_id, c.title, f.group_code, f.severity, f.weight, count(*) AS items FROM {t('audit_finding')} f "
-            f"JOIN {t('audit_check_result')} c ON c.run_id = f.run_id AND c.check_id = f.check_id WHERE f.run_id = '{run_id}' "
-            f"GROUP BY f.check_id, c.title, f.group_code, f.severity, f.weight")
-if top.empty:
-    st.success("No findings in this run.")
-else:
-    top["_o"] = top["severity"].map({"HIGH": 0, "MEDIUM": 1, "LOW": 2})
-    top = top.sort_values(["_o", "weight", "items"], ascending=[True, False, False]).head(6).drop(columns="_o")
-    st.dataframe(top.rename(columns={"check_id": "check", "group_code": "area"}), use_container_width=True, hide_index=True)
-    st.page_link("pages/6_Backlog.py", label="Full list with objects and reasons: Backlog ->")
+st.subheader("All checks")
+checks = query(f"SELECT check_id AS id, output, title, value, target, score, status, n_findings AS findings, note "
+               f"FROM {t('audit_check_result')} WHERE run_id = '{run_id}' ORDER BY score ASC NULLS LAST")
+checks["score"] = (checks["score"] * k).round(1)
+st.dataframe(checks, use_container_width=True, hide_index=True)
+st.caption("Worst score first, so the top rows are what to fix first. NOT_AVAILABLE = the source (for example a system table) is not readable in this workspace; "
+           "INFO = shown but not scored. Both are left out of the score.")
+st.page_link("pages/6_Backlog.py", label="Objects and reasons behind each finding: Backlog ->")
 
 hist = rr.sort_values("run_ts").assign(score=lambda d: d["overall_score"] * (SCORE_MAX / d["score_max"]))
 st.subheader("Score trend by run")
@@ -68,17 +65,13 @@ if len(hist) > 1:
     gh = gh[gh["run_id"].isin(scale.index)].assign(run_ts=lambda d: d["run_id"].map(rr.set_index("run_id")["run_ts"]),
                                                    score=lambda d: d["score"] * d["run_id"].map(scale))
     long = pd.concat([hist.assign(series="Overall")[["run_ts", "series", "score"]], gh[["run_ts", "series", "score"]]], ignore_index=True)
-    fig = px.line(long.sort_values("run_ts"), x="run_ts", y="score", color="series", markers=True, range_y=[0, SCORE_MAX])
-    fig.for_each_trace(lambda tr: tr.update(line=dict(width=5, color="#111111"), marker=dict(size=9)) if tr.name == "Overall" else tr.update(line=dict(width=2)))
+    OVERALL_COLOR = "#FF2E93"   # hot pink: readable on light and dark backgrounds, not used by the area lines
+    AREA_COLORS = ["#636EFA", "#00CC96", "#FFA15A", "#19D3F3", "#B6E880", "#FECB52", "#AB63FA"]
+    fig = px.line(long.sort_values("run_ts"), x="run_ts", y="score", color="series", markers=True, range_y=[0, SCORE_MAX],
+                  color_discrete_sequence=AREA_COLORS, color_discrete_map={"Overall": OVERALL_COLOR})
+    fig.for_each_trace(lambda tr: tr.update(line=dict(width=5, color=OVERALL_COLOR), marker=dict(size=9)) if tr.name == "Overall" else tr.update(line=dict(width=2)))
     st.plotly_chart(fig, use_container_width=True)
-    st.caption("The thick black line is the overall score (the average of the area scores). The thinner lines are the 7 areas, so you can see "
+    st.caption("The thick pink line is the overall score (the average of the area scores). The thinner lines are the 7 areas, so you can see "
                "which area moved the overall score between two runs. Click a name in the legend to hide or show a line. Each point is one audit run.")
 else:
     st.info("Only one audit run so far. The trend appears after the next run of dp_audit.")
-
-st.subheader("All checks")
-checks = query(f"SELECT check_id AS id, output, title, value, target, score, status, n_findings AS findings, note "
-               f"FROM {t('audit_check_result')} WHERE run_id = '{run_id}' ORDER BY score ASC NULLS LAST")
-checks["score"] = (checks["score"] * k).round(1)
-st.dataframe(checks, use_container_width=True, hide_index=True)
-st.caption("NOT_AVAILABLE = the source (for example a system table) is not readable in this workspace; INFO = shown but not scored. Both are left out of the score.")

@@ -94,6 +94,23 @@ resources:
             notebook_path: ../src/audit/run_audit.py
             base_parameters: { CATALOG: "${var.catalog}" }
 
+    # Column masking of sensitive columns (raises audit check DS03). Run once now; the daily ETL re-applies it for gold.
+    # databricks bundle run job_masking --params ACTION=APPLY,LAYERS=gld,sil     (ACTION=REMOVE undoes it)
+    job_masking:
+      name: dp_masking
+      max_concurrent_runs: 1
+      parameters:
+        - { name: ACTION, default: APPLY }
+        - { name: LAYERS, default: "gld" }
+      tasks:
+        - task_key: masking
+          notebook_task:
+            notebook_path: ../src/setup/apply_masks.py
+            base_parameters:
+              CATALOG: "${var.catalog}"
+              ACTION: "{{job.parameters.ACTION}}"
+              LAYERS: "{{job.parameters.LAYERS}}"
+
     # Audit demo: plant weak points (untagged sensitive columns, naming/duplicate/no-key tables, optional risky grants) or clean them
     job_audit_demo_flaws:
       name: dp_audit_demo_flaws
@@ -186,8 +203,14 @@ resources:
               BATCH_GROUP: "${var.batch_group}"
               LAYER: SIL
               BATCH_ID: "{{job.run_id}}"
-        - task_key: gold
+        # column masks are dropped before the gold rebuild and set again after the DQ gate (see mask_gold)
+        - task_key: unmask_gold
           depends_on: [{ task_key: silver }]
+          notebook_task:
+            notebook_path: ../src/setup/apply_masks.py
+            base_parameters: { CATALOG: "${var.catalog}", ACTION: REMOVE, LAYERS: gld }
+        - task_key: gold
+          depends_on: [{ task_key: unmask_gold }]
           notebook_task:
             notebook_path: ../src/orchestrator/orch_master.py
             base_parameters:
@@ -202,6 +225,12 @@ resources:
             base_parameters:
               CATALOG: "${var.catalog}"
               BATCH_ID: "{{job.run_id}}"
+        - task_key: mask_gold
+          depends_on: [{ task_key: dq_checks }]
+          run_if: ALL_DONE
+          notebook_task:
+            notebook_path: ../src/setup/apply_masks.py
+            base_parameters: { CATALOG: "${var.catalog}", ACTION: APPLY, LAYERS: gld }
         - task_key: end_batch
           depends_on: [{ task_key: dq_checks }]
           run_if: ALL_DONE

@@ -131,10 +131,7 @@ def check_cards(run_id: str, ids, per_row: int = 4, title: str = None):
         for col, r in zip(st.columns(per_row), res.iloc[i:i + per_row].itertuples()):
             with col, st.container(border=True, height=CARD_HEIGHT):
                 sc = None if r.score != r.score else r.score * k
-                head, help_ = st.columns([8, 1])
-                head.caption(f"{r.check_id}  {r.title}")
-                with help_.popover("?"):
-                    st.markdown(explain(r, sc))
+                st.caption(f"{r.check_id}  {r.title}", help=explain(r, sc))   # native (?) icon: hover for weight, rule and this run's calculation
                 st.markdown(f"<span style='font-size:1.8rem;color:{score_color(sc)}'>{fmt_value(r)}</span>", unsafe_allow_html=True)
                 total = getattr(r, "total", None)
                 if r.kind == "pct" and total is not None and total == total and r.value == r.value:
