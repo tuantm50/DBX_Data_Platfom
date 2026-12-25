@@ -11,5 +11,6 @@ PAGES = [
     st.Page("pages/4_Quality_and_Architecture.py", title="Quality & Architecture", icon=":material/fact_check:"),
     st.Page("pages/5_Cost_and_Storage.py", title="Cost & Storage", icon=":material/payments:"),
     st.Page("pages/6_Backlog.py", title="Backlog", icon=":material/checklist:"),
+    st.Page("pages/7_Governance_Actions.py", title="Governance Actions (Preview)", icon=":material/edit_note:"),
 ]
 st.navigation(PAGES).run()
