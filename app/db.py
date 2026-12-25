@@ -118,39 +118,6 @@ def explain(r, score) -> str:
     return "\n\n".join(lines)
 
 
-WHAT_IT_TESTS = {
-    "DG01": "Counts tables that have both an owner and a steward. Nobody accountable means nobody fixes problems.",
-    "DG02": "Counts tables with a data_classification tag, so you know which ones hold sensitive data.",
-    "DG03": "Counts tables with an owner (a person or team to ask).",
-    "DG04": "Counts tables with a steward (who approves access and definitions).",
-    "DS01": "Finds columns that look sensitive (id card, phone, email...) and checks each has a classification tag.",
-    "DS02": "Counts people or groups that can write directly to production tables instead of going through the pipeline.",
-    "DS03": "Checks sensitive columns have a column mask, so non-admins see *** instead of the real value.",
-    "DS04": "Counts grants given too widely, e.g. ALL PRIVILEGES or access for every account user.",
-    "DS05": "Counts shared or generic accounts (admin@, team@...) that hold grants. Actions cannot be traced to one person.",
-    "DS06": "Counts machine accounts (service principals) that read sensitive tables, from the access logs.",
-    "DS07": "Would count AWS access keys not rotated in time. Needs the AWS connector, so it is not run in the Databricks phase.",
-    "MM01": "Counts tables with a description, so people know what the table is for.",
-    "MM02": "Counts columns with a description, so people know what each field means.",
-    "MM03": "Counts tables that appear in Unity Catalog lineage (known sources and readers). No lineage means no impact analysis.",
-    "DQ01": "Counts gold tables that are covered by at least one data quality rule.",
-    "DQ02": "Share of data quality rules that passed in the latest batch.",
-    "DQ03": "Counts HARD data quality failures (rules that should block the load) in the latest batch.",
-    "DQ04": "Counts tables updated within their expected cycle (36 h by default), so data is not stale.",
-    "OP01": "Share of ETL batches that finished successfully in the window (30 days).",
-    "OP02": "Counts tables nobody read in the last 90 days. Candidates to archive and save storage.",
-    "OP03": "Share of job runs that succeeded in the window (7 days).",
-    "OP04": "Heuristic: counts all-purpose clusters with auto-termination off or above 120 min, which can burn money while idle.",
-    "OP05": "Total list-price cost divided by the TB stored in the layer tables. For information only.",
-    "OP06": "Share of cost on usage that carries at least one tag, so spend can be charged to a team or project.",
-    "IN01": "Share of jobs that succeeded in the latest batch.",
-    "IN02": "Share of bronze jobs that have a source type defined (where the data comes from).",
-    "AR01": "Counts tables whose name does not follow the layer convention (brz_/sil_/gld_).",
-    "AR02": "Counts gold dim/fact tables (gld_d_/gld_f_) with no column ending in _key.",
-    "AR03": "Counts tables with exactly the same columns and types as another table (likely copies).",
-}
-
-
 def check_cards(run_id: str, ids, per_row: int = 4, title: str = None):
     """One card per check (value, score, status, note), ONE findings table for all of them (object, layer, reason; never data),
     and a short table that explains how each check is scored."""
@@ -160,7 +127,6 @@ def check_cards(run_id: str, ids, per_row: int = 4, title: str = None):
     fnd = query(f"SELECT check_id, object, layer, reason FROM {t('audit_finding')} WHERE run_id = '{run_id}'")
     res = res[res["check_id"].isin(ids)].set_index("check_id").loc[[i for i in ids if i in set(res["check_id"])]].reset_index()
     k = factor(run_id)
-    res = res.sort_values("score", ascending=True, na_position="last", kind="stable").reset_index(drop=True)   # worst score first, info/n.a. last
     for i in range(0, len(res), per_row):
         for col, r in zip(st.columns(per_row), res.iloc[i:i + per_row].itertuples()):
             with col, st.container(border=True, height=CARD_HEIGHT):
@@ -181,7 +147,6 @@ def check_cards(run_id: str, ids, per_row: int = 4, title: str = None):
     with st.expander("How each check is scored"):
         tbl = res[["check_id", "title", "target", "kind", "weight", "severity"]].copy()
         tbl["rule"] = [rule_text(k_, tg) for k_, tg in zip(tbl["kind"], tbl["target"])]
-        tbl["what it tests"] = tbl["check_id"].map(WHAT_IT_TESTS).fillna("")
-        st.dataframe(tbl[["check_id", "title", "what it tests", "rule", "weight", "severity"]], use_container_width=True, hide_index=True)
+        st.dataframe(tbl[["check_id", "title", "rule", "weight", "severity"]], use_container_width=True, hide_index=True)
         st.caption(f"Thresholds: PASS >= {PASS_AT:g}, WARN >= {WARN_AT:g}, FAIL below. The area score is the weighted average of its checks "
                    f"(weight above). NOT_AVAILABLE and INFO checks are left out.")
